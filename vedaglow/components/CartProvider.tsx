@@ -7,10 +7,11 @@ import { lookupCoupon, trackWatch } from "@/app/actions/store";
 import { cartShipFields, DEFAULT_SHIP_CONFIG, type ShipConfig } from "@/lib/shipping/rules";
 export interface AddOptions { variant?: ProductVariant; quantity?: number; ensure?: boolean } // ensure: line quantity becomes max(existing, quantity) instead of adding on top
 type Toast = { id: number; message: string } | null;
+/** addToCart returns true only when the cart really took the item (false: out of stock, or the cart already holds all there is). */
 interface Ctx {
   items: CartItem[]; count: number; subtotal: number; wishlist: string[]; ready: boolean;
   coupon: Coupon | null; applyCoupon: (code: string) => Promise<{ ok: boolean; message: string }>; removeCoupon: () => void;
-  addToCart: (p: Product, opts?: AddOptions) => void; setQuantity: (key: string, q: number) => void; removeItem: (key: string) => void;
+  addToCart: (p: Product, opts?: AddOptions) => boolean; setQuantity: (key: string, q: number) => void; removeItem: (key: string) => void;
   saveForLater: (key: string) => void; syncStock: (stock: Record<string, number>) => void; clearCart: () => void;
   toggleWishlist: (id: string) => void;
   miniOpen: boolean; setMiniOpen: (o: boolean) => void; toast: Toast; notify: (message: string) => void;
@@ -38,14 +39,17 @@ export function CartProvider({ children, shipCfg = DEFAULT_SHIP_CONFIG, deals = 
   useEffect(() => { if (!ready) return; try { localStorage.setItem(STORE, JSON.stringify({ items, wishlist, coupon: couponObj })); } catch { /* storage unavailable */ } }, [items, wishlist, couponObj, ready]);
   useEffect(() => { const on = (e: StorageEvent) => { if (e.key === STORE && e.newValue) { try { const s = JSON.parse(e.newValue); setItems(s.items ?? []); setWishlist(s.wishlist ?? []); setCouponObj(s.coupon && typeof s.coupon === "object" ? s.coupon : null); } catch { /* ignore */ } } }; window.addEventListener("storage", on); return () => window.removeEventListener("storage", on); }, []);
   const notify = useCallback((message: string) => { clearTimeout(timer.current); setToast({ id: Date.now(), message }); timer.current = setTimeout(() => setToast(null), 3200); }, []);
-  const addToCart = (p: Product, { variant, quantity = 1, ensure = false }: AddOptions = {}) => {
+  const addToCart = (p: Product, { variant, quantity = 1, ensure = false }: AddOptions = {}): boolean => {
     const line: CartItem = { product_id: p.id, variant_id: variant?.id, quantity, unit_price: variant?.price ?? p.price, slug: p.slug, name: p.name, image: p.images[0], visual: p.visual, variant_label: variant?.label, sku: variant?.sku ?? p.sku, max_stock: variant?.stock ?? p.stock, ...cartShipFields(p) };
+    const cur = items.find(i => lineKey(i) === lineKey(line)); const stockNow = line.max_stock ?? 0;
+    const ok = stockNow > 0 && quantity > 0 && (!cur || ensure || cur.quantity < stockNow);
     track("add_to_cart", { value: line.unit_price * quantity, items: [{ id: line.product_id, name: line.name ?? "Product", price: line.unit_price, quantity, variant: line.variant_label }] });
     setItems(prev => {
       const k = lineKey(line); const hit = prev.find(i => lineKey(i) === k);
       if (!hit) return [...prev, { ...line, quantity: Math.min(quantity, line.max_stock ?? quantity) }];
       return prev.map(i => lineKey(i) === k ? { ...i, max_stock: line.max_stock, quantity: Math.min(ensure ? Math.max(i.quantity, quantity) : i.quantity + quantity, line.max_stock ?? Infinity) } : i);
     });
+    return ok;
   };
   const setQuantity = (key: string, q: number) => setItems(prev => prev.map(i => lineKey(i) === key ? { ...i, quantity: Math.max(1, Math.min(q, i.max_stock && i.max_stock > 0 ? i.max_stock : 1)) } : i));
   const removeItem = (key: string) => setItems(prev => prev.filter(i => lineKey(i) !== key));
