@@ -22,6 +22,7 @@ import ProductReviews from "@/components/product/ProductReviews";
 import ProductSection from "@/components/product/ProductSection";
 import { breadcrumbLd, ldJson } from "@/lib/seo";
 import MobilePurchaseBar from "@/components/product/MobilePurchaseBar";
+import Reveal from "@/components/motion/Reveal";
 type Props = { params: Promise<{ slug: string }> };
 export async function generateMetadata(props: Props): Promise<Metadata> {
   const params = await props.params;
@@ -68,11 +69,11 @@ export default async function ProductPage(props: Props) {
             <PurchasePanel />
           </div>
         </div>
-        <div className="px-4 sm:px-6"><TrustFeatures /><OfferSignup productId={product.id} /></div>
-        <ProductDetails />
-        <ProductInformation product={product} />
-        <ProductReviews product={product} reviews={reviews} />
-        {product.faqs?.length ? <section aria-labelledby="faq-h" className="mx-auto max-w-3xl px-4 py-10 sm:px-6"><h2 id="faq-h" className="mb-4 font-display text-3xl font-semibold text-forest">Frequently asked questions</h2><div className="divide-y divide-forest/10 rounded-2xl border border-forest/10 bg-white">{product.faqs.map(f => <details key={f.q} className="group p-4"><summary className="cursor-pointer font-semibold text-forest">{f.q}</summary><p className="mt-2 text-sm leading-relaxed text-ink/80">{f.a}</p></details>)}</div></section> : null}
+        <Reveal><div className="px-4 sm:px-6"><TrustFeatures /><OfferSignup productId={product.id} /></div></Reveal>
+        <Reveal><ProductDetails /></Reveal>
+        <Reveal><ProductInformation product={product} /></Reveal>
+        <Reveal><ProductReviews product={product} reviews={reviews} /></Reveal>
+        {product.faqs?.length ? <Reveal><section aria-labelledby="faq-h" className="mx-auto max-w-3xl px-4 py-10 sm:px-6"><h2 id="faq-h" className="mb-4 font-display text-3xl font-semibold text-forest">Frequently asked questions</h2><div className="divide-y divide-forest/10 rounded-2xl border border-forest/10 bg-white">{product.faqs.map(f => <details key={f.q} className="group p-4"><summary className="cursor-pointer font-semibold text-forest">{f.q}</summary><p className="mt-2 text-sm leading-relaxed text-ink/80">{f.a}</p></details>)}</div></section></Reveal> : null}
         <ProductSection title="You May Also Like" products={related} href={cat ? `/category/${cat.slug}` : "/shop"} />
       </div>
       <ViewTracker productId={product.id} />

@@ -27,7 +27,7 @@ export default function BrandForm({ initial }: { initial: BrandInput }) {
   const issues = colorIssues(v.color_primary, v.color_accent, v.color_bg, v.color_text); const blocked = issues.some(i => i.level === "block");
   const look: Look = v; const fontId = v.font_id || "classic";
   const apply = (t: Theme) => { const l = themeLook(t, v.style_3d); setV(o => ({ ...o, color_primary: l.color_primary, color_accent: l.color_accent, color_bg: l.color_bg, color_text: "", theme_id: t.id, font_id: l.font_id })); setMsg(null); };
-  const reset = () => { setV(o => ({ ...o, color_primary: "", color_accent: "", color_bg: "", color_text: "", theme_id: "", font_id: "", style_3d: false, text_size: "m" })); setMsg(null); };
+  const reset = () => { setV(o => ({ ...o, color_primary: "", color_accent: "", color_bg: "", color_text: "", theme_id: "", font_id: "", style_3d: false, text_size: "m", anim_level: "subtle" })); setMsg(null); };
   const own = (k: "color_primary" | "color_accent" | "color_bg", x: string) => setV(o => ({ ...o, [k]: x, theme_id: "" })); // changing a colour by hand = your own look
   const pick = (k: "color_primary" | "color_accent" | "color_bg", label: string, hint: string, def: string) => (<div key={k}><label className={lbl}>{label}</label>
     <div className="flex items-center gap-2"><input aria-label={label} type="color" className="h-10 w-14 cursor-pointer rounded border" value={isHex(v[k]) ? v[k] : def} onChange={e => own(k, e.target.value.toUpperCase())} />
@@ -70,6 +70,10 @@ export default function BrandForm({ initial }: { initial: BrandInput }) {
 
       <section className={card}><h2 className="mb-1 font-display text-2xl font-semibold text-forest">3D style</h2>
         <label className="flex cursor-pointer items-start gap-3 text-sm"><input type="checkbox" role="switch" className="mt-0.5 h-5 w-5 accent-forest" checked={v.style_3d} onChange={e => set("style_3d", e.target.checked)} /><span><b>Turn on 3D look</b><br /><span className="text-ink/60">Buttons get a shiny gradient and press down when tapped, cards float with deep shadows and lift when you hover, the menu and footer get depth. It works with every theme. Turn it off any time.</span></span></label></section>
+      <section className={card}><h2 className="mb-1 font-display text-2xl font-semibold text-forest">Animations</h2>
+        <p className="mb-3 text-sm text-ink/60">How much the website moves: banners fade and zoom slowly, categories and product cards slide in as you scroll. Shopping, the cart and checkout work exactly the same with every choice. People who turned on &ldquo;reduce motion&rdquo; on their phone or computer always get calm pages, and low-powered phones automatically get the gentle version.</p>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Animation level">{([["off", "Off"], ["subtle", "Gentle (recommended)"], ["rich", "Rich"]] as const).map(([k, n]) => <button key={k} type="button" aria-pressed={v.anim_level === k} onClick={() => set("anim_level", k)} className={`rounded-lg border px-4 py-2 text-sm font-semibold ${v.anim_level === k ? "border-forest bg-forest text-onforest" : "border-forest/25 bg-white text-forest"}`}>{n}</button>)}</div>
+      </section>
     </div>
       <aside className="lg:sticky lg:top-4 lg:self-start"><section className={card}><h2 className="mb-1 font-display text-xl font-semibold text-forest">Live preview</h2><p className="mb-3 text-xs text-ink/60">Your choices so far (not saved until you press Save).</p><MiniShop look={look} logo={v.logo_url} /></section></aside></div>
 

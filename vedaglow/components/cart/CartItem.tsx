@@ -2,16 +2,19 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Heart, Trash2 } from "lucide-react";
+import { motion } from "motion/react";
+import { useAnimLevel } from "@/components/motion/AnimProvider";
+import Tick from "@/components/motion/Tick";
 import type { CartItem as Item } from "@/types";
 import { lineKey, useCart } from "@/components/CartProvider";
 import QuantitySelector from "@/components/product/QuantitySelector";
 import { money } from "@/lib/format";
 import CartThumb from "./CartThumb";
 export default function CartItem({ item }: { item: Item }) {
-  const { setQuantity, removeItem, saveForLater, notify } = useCart(); const [confirm, setConfirm] = useState(false);
+  const { setQuantity, removeItem, saveForLater, notify } = useCart(); const [confirm, setConfirm] = useState(false); const on = useAnimLevel() !== "off";
   const key = lineKey(item); const max = item.max_stock ?? 99; const out = max <= 0; const over = !out && item.quantity > max;
   return (
-    <li className="rounded-2xl border border-forest/10 bg-white p-4 shadow-card sm:p-5">
+    <motion.li {...(on ? { layout: true, initial: { opacity: 0, y: 14 }, animate: { opacity: 1, y: 0 }, exit: { opacity: 0, x: 60 }, transition: { duration: 0.3 } } : {})} className="rounded-2xl border border-forest/10 bg-white p-4 shadow-card sm:p-5">
       <div className="flex gap-4">
         <CartThumb item={item} className="h-20 w-20 sm:h-28 sm:w-28" />
         <div className="min-w-0 flex-1">
@@ -31,6 +34,6 @@ export default function CartItem({ item }: { item: Item }) {
         <span className="font-medium">Remove this item from your cart?</span>
         <span className="flex gap-2"><button type="button" autoFocus onClick={() => setConfirm(false)} className="rounded-md border border-forest/30 px-4 py-2 font-semibold text-forest">Cancel</button>
           <button type="button" onClick={() => { removeItem(key); notify("Item removed."); }} className="rounded-md bg-red-700 px-4 py-2 font-semibold text-white">Remove</button></span></div>}
-    </li>
+    </motion.li>
   );
 }

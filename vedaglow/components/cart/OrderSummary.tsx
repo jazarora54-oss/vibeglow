@@ -1,7 +1,8 @@
 import type { OrderSummary as Summary } from "@/types";
 import { TAX_RATE } from "@/lib/cart/config";
 import { money } from "@/lib/format";
-const Row = ({ label, value, strong, tone }: { label: string; value: string; strong?: boolean; tone?: string }) => <div className={`flex justify-between gap-4 ${strong ? "text-lg font-bold text-forest" : "text-sm"}`}><dt>{label}</dt><dd className={tone}>{value}</dd></div>;
+import Tick from "@/components/motion/Tick";
+const Row = ({ label, value, strong, tone }: { label: string; value: string; strong?: boolean; tone?: string }) => <div className={`flex justify-between gap-4 ${strong ? "text-lg font-bold text-forest" : "text-sm"}`}><dt>{label}</dt><dd className={tone}><Tick value={value} /></dd></div>;
 /** context="cart": tax line says "calculated at checkout" while TAX_RATE is 0. At checkout/confirmation a zero tax line is hidden. */
 export default function OrderSummary({ summary, context = "cart", shippingNote = true }: { summary: Summary; context?: "cart" | "checkout" | "confirmation"; shippingNote?: boolean }) {
   return (
