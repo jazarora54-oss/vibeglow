@@ -1,4 +1,5 @@
 "use client";
+import { Loader2 } from "lucide-react";
 import { track } from "@/lib/analytics";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -51,7 +52,7 @@ export default function CheckoutView({ payOnline = false }: { payOnline?: boolea
     return () => { stale = true; clearTimeout(t); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, linesKey, addrKey, nonce]);
-  if (placing) return <div className="px-4 py-24 text-center text-ink/60" role="status">Placing your order…</div>;
+  if (placing) return <div className="px-4 py-24 text-center text-ink/60" role="status"><Loader2 className="mx-auto mb-3 animate-spin text-forest" size={30} aria-hidden="true" />Placing your order…</div>;
   if (!ready) return <div className="px-4 py-24 text-center text-ink/50" aria-busy="true">Loading checkout…</div>;
   if (!items.length) return <div className="px-4 py-12 sm:py-16"><EmptyCart title="NOTHING TO CHECK OUT" /></div>;
   const chosen = options.find(o => o.id === delivery); const method = chosen ? toShippingMethod(chosen) : undefined; const handlingDays = planShipping(items.map(lineFromCart), 0, shipCfg).handlingDays;
@@ -102,7 +103,7 @@ export default function CheckoutView({ payOnline = false }: { payOnline?: boolea
         <div className="space-y-4 min-w-0"><CheckoutSummary items={items} summary={summary} method={method} />
           <div className="rounded-2xl border border-forest/10 bg-white p-5 shadow-card"><CouponBox idPrefix="co" /></div>
           {(formMsg || issues.length > 0) && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm font-medium text-red-800">⚠ {formMsg || issues[0].message}</p>}
-          <button type="submit" disabled={issues.length > 0 || !chosen} className="w-full rounded-lg bg-forest py-4 text-sm font-semibold tracking-wide text-onforest hover:bg-forest-500 disabled:cursor-not-allowed disabled:bg-ink/30">{payOnline ? "CONTINUE TO SECURE PAYMENT" : "PLACE ORDER"}</button>
+          <button type="submit" disabled={issues.length > 0 || !chosen} className="w-full rounded-lg bg-forest py-4 text-sm font-semibold tracking-wide text-onforest transition duration-200 hover:-translate-y-0.5 hover:bg-forest-500 hover:shadow-lg disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-none disabled:bg-ink/30">{payOnline ? "CONTINUE TO SECURE PAYMENT" : "PLACE ORDER"}</button>
           <p className="text-center text-xs text-ink/50">{payOnline ? "You will pay on Stripe's secure page. Nothing is charged until you confirm there." : "Demo order: no payment is taken in this step."}</p>
           <Link href="/cart" className="block text-center text-sm font-semibold text-forest underline-offset-4 hover:underline">← Back to cart</Link></div>
       </form>
