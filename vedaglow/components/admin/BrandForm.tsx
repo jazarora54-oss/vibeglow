@@ -3,6 +3,8 @@ import { useState, useTransition, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { saveBrand, type BrandInput } from "@/app/admin/actions";
 import { autoText, colorIssues, FONT_PAIRS, isHex, onColor, ORIGINAL, themeVars, THEMES, type Theme } from "@/lib/theme";
+import { saveAnimStyle } from "@/app/admin/anim-actions";
+import { STYLE_LIST, type AnimStyle } from "@/components/motion/AnimProvider";
 import ImageUploader from "./ImageUploader";
 import { btn, btn2, card, inp, lbl } from "./ui";
 type Look = Pick<BrandInput, "color_primary" | "color_accent" | "color_bg" | "color_text" | "theme_id" | "font_id" | "style_3d" | "text_size">;
@@ -19,7 +21,8 @@ function MiniShop({ look, logo }: { look: Look; logo?: string }) {
       <div className="flex flex-col justify-center"><p className="font-display text-base font-semibold leading-tight text-forest">Ancient Wisdom. Modern Glow.</p><p className="mt-1 text-[10px] text-ink/70">Pure, natural and effective care.</p><button type="button" disabled tabIndex={-1} className="mt-2 w-fit rounded-md bg-forest px-3 py-1 text-[10px] font-semibold text-onforest">SHOP NOW</button></div></div>
     <div className="bg-forest px-3 py-1.5 text-center text-[9px] text-onforest/80">© VEDAGLOW · Footer</div></div>);
 }
-export default function BrandForm({ initial }: { initial: BrandInput }) {
+export default function BrandForm({ initial, animStyle = "classic" }: { initial: BrandInput; animStyle?: AnimStyle }) {
+  const [sty, setSty] = useState<AnimStyle>(animStyle); const [styMsg, setStyMsg] = useState<{ ok: boolean; t: string } | null>(null);
   const [v, setV] = useState<BrandInput>(initial); const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null); const [pending, start] = useTransition(); const router = useRouter();
   const set = <K extends keyof BrandInput>(k: K, x: BrandInput[K]) => setV(o => ({ ...o, [k]: x }));
   const p = isHex(v.color_primary) ? v.color_primary : ORIGINAL.primary, a = isHex(v.color_accent) ? v.color_accent : ORIGINAL.accent, b = isHex(v.color_bg) ? v.color_bg : ORIGINAL.bg;
@@ -73,6 +76,10 @@ export default function BrandForm({ initial }: { initial: BrandInput }) {
       <section className={card}><h2 className="mb-1 font-display text-2xl font-semibold text-forest">Animations</h2>
         <p className="mb-3 text-sm text-ink/60">How much the website moves: banners fade and zoom slowly, categories and product cards slide in as you scroll. Shopping, the cart and checkout work exactly the same with every choice. People who turned on &ldquo;reduce motion&rdquo; on their phone or computer always get calm pages, and low-powered phones automatically get the gentle version.</p>
         <div className="flex flex-wrap gap-2" role="group" aria-label="Animation level">{([["off", "Off"], ["subtle", "Gentle (recommended)"], ["rich", "Rich"]] as const).map(([k, n]) => <button key={k} type="button" aria-pressed={v.anim_level === k} onClick={() => set("anim_level", k)} className={`rounded-lg border px-4 py-2 text-sm font-semibold ${v.anim_level === k ? "border-forest bg-forest text-onforest" : "border-forest/25 bg-white text-forest"}`}>{n}</button>)}</div>
+        <h3 className="mb-1 mt-5 font-display text-lg font-semibold text-forest">Animation style</h3>
+        <p className="mb-2 text-sm text-ink/60">How things appear as visitors scroll (banners, categories, product cards). Saves and goes live as soon as you tap one. To try them first, open your website with <b>?lab=1</b> at the end of the address.</p>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3" role="group" aria-label="Animation style">{STYLE_LIST.map(s => <button key={s.id} type="button" aria-pressed={sty === s.id} disabled={pending} onClick={() => start(async () => { const r = await saveAnimStyle(s.id); if (r.ok) setSty(s.id); setStyMsg({ ok: r.ok, t: r.ok ? `${s.name} saved. Live on the website.` : r.message ?? "Failed" }); router.refresh(); })} className={`rounded-lg border px-4 py-2 text-left text-sm ${sty === s.id ? "border-forest bg-forest text-onforest" : "border-forest/25 bg-white text-forest"}`}><b>{s.name}{sty === s.id ? " ✓" : ""}</b><span className="block text-xs opacity-70">{s.note}</span></button>)}</div>
+        {styMsg && <p role="status" className={`mt-2 text-sm font-medium ${styMsg.ok ? "text-green-700" : "text-red-700"}`}>{styMsg.ok ? "✓ " : "⚠ "}{styMsg.t}</p>}
       </section>
     </div>
       <aside className="lg:sticky lg:top-4 lg:self-start"><section className={card}><h2 className="mb-1 font-display text-xl font-semibold text-forest">Live preview</h2><p className="mb-3 text-xs text-ink/60">Your choices so far (not saved until you press Save).</p><MiniShop look={look} logo={v.logo_url} /></section></aside></div>

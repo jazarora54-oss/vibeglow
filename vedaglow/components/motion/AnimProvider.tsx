@@ -39,9 +39,9 @@ export const useAnimStyle = () => useContext(Ctx).style;
 export const useAnimLab = () => useContext(Ctx);
 const store = (k: string, v: string | null) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* storage blocked: choice lasts until reload */ } };
 const load = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
-export default function AnimProvider({ level, children }: { level: AnimLevel; children: React.ReactNode }) {
+export default function AnimProvider({ level, style: shopStyle, children }: { level: AnimLevel; style?: AnimStyle; children: React.ReactNode }) {
   const [low, setLow] = useState(false);
-  const [style, setStyleState] = useState<AnimStyle>(DEFAULT_STYLE);
+  const [labStyle, setStyleState] = useState<AnimStyle | null>(null);
   const [override, setOverride] = useState<AnimLevel | null>(null);
   const [labOn, setLabOn] = useState(false);
   useEffect(() => {
@@ -57,6 +57,8 @@ export default function AnimProvider({ level, children }: { level: AnimLevel; ch
       const l = load("vg_level"); if (l === "off" || l === "subtle" || l === "rich") setOverride(l);
     }
   }, []);
+  // The shop style is the one saved in admin; the Animation Lab (?lab=1) can override it on this device only.
+  const style: AnimStyle = labStyle ?? (shopStyle && STYLE_LIST.some(x => x.id === shopStyle) ? shopStyle : DEFAULT_STYLE);
   const base: AnimLevel = override ?? level;
   const eff: AnimLevel = base === "rich" && low ? "subtle" : base;
   useEffect(() => { if (labOn) document.documentElement.setAttribute("data-anim", eff); }, [labOn, eff]);
