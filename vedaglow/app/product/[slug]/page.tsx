@@ -38,7 +38,7 @@ export default async function ProductPage(props: Props) {
   const product = await getProductBySlug(params.slug);
   if (!product) notFound();
   const cat = await getCategoryBySlug(product.category);
-  const [related, reviews] = await Promise.all([getRelatedProducts(product, 4), getProductReviews(product.id)]);
+  const [related, reviews] = await Promise.all([getRelatedProducts(product, 12).then(r => r.filter(p => p.stock > 0).slice(0, 4)), getProductReviews(product.id)]);
   const cfg = shipConfigOf(await getSiteSettings()); const sb = shippingBadge(product, cfg);
   const shipRate = sb.kind === "free" ? 0 : sb.kind === "paid" ? (product.shipping_flat_price ?? cfg.defaultFlat) : undefined; // calculated rates depend on the address, so none is published
   const crumb = "flex items-center gap-1";

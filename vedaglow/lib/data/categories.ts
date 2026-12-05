@@ -26,7 +26,7 @@ export async function getCategoryBySlug(slug: string): Promise<StoreCategory | u
 /** Categories to show in the menu, filters, footer and homepage: active AND with at least one product in them. */
 export async function getStoreCategories(): Promise<StoreCategory[]> {
   const [cats, products] = await Promise.all([loadActive(), getProducts()]);
-  const used = new Set(products.map(p => p.category));
+  const used = new Set(products.filter(p => p.stock > 0).map(p => p.category)); // a category whose products are all sold out is hidden until restocked
   return cats.filter(c => used.has(c.slug));
 }
 /** Homepage "shop by category" tiles. */

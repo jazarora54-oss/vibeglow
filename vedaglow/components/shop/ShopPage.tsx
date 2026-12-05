@@ -13,7 +13,9 @@ export default async function ShopPage({ title, subtitle, path, crumbs, searchPa
   const q = parseQuery(searchParams);
   if (lock?.category) q.category = [lock.category];
   if (lock?.special === "new") q.isNew = true; if (lock?.special === "sale") q.onSale = true;
-  const [products, cats] = await Promise.all([queryProducts(q), getStoreCategories()]); const catOptions = cats.map(c => ({ slug: c.slug, name: c.name }));
+  const [found, cats] = await Promise.all([queryProducts(q), getStoreCategories()]);
+  // Sold-out products stay out of the shop lists (they come back by themselves when restocked). A shopper who searches by name, or ticks "Out of Stock", still sees them.
+  const products = q.search || q.outOfStock ? found : found.filter(p => p.stock > 0); const catOptions = cats.map(c => ({ slug: c.slug, name: c.name }));
   const heading = q.search ? `Results for “${q.search}”` : title;
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
