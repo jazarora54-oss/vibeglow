@@ -230,9 +230,11 @@ export async function submitReview(input: { product_id: string; rating: number; 
   return { ok: true, message: "Thank you! Your review will appear once it has been checked." };
 }
 
-/** Newsletter box on the homepage. Real list: stored in the database, with an unsubscribe link in every email. */
-export async function subscribeNewsletter(email: string): Promise<{ ok: boolean; message: string }> {
+/** Newsletter sign-up (homepage, footer, contact page). Real list: stored in the database, with an unsubscribe link in every email. Needs the person's explicit consent. */
+export async function subscribeNewsletter(email: string, source?: string, consent?: boolean): Promise<{ ok: boolean; message: string }> {
   const em = String(email ?? "").trim().toLowerCase().slice(0, 160);
+  const src = ["homepage-form", "footer-form", "contact-form"].includes(String(source)) ? String(source) : "homepage-form";
+  if (consent !== true) return { ok: false, message: "Please tick the box to agree to receive our emails." };
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) return { ok: false, message: "Please enter a valid email address." };
   if (!(await rateLimitOk("newsletter", 10, 3600))) return { ok: false, message: "Too many sign-ups from this connection. Please try again later." };
   const db = serviceClient(); if (!isSupabaseConfigured || !db) return { ok: false, message: "Sign-up is not available right now." };
@@ -241,7 +243,7 @@ export async function subscribeNewsletter(email: string): Promise<{ ok: boolean;
   const { data: cur } = await db.from("newsletter_subscribers").select("token,unsubscribed,confirmed_at,confirm_token").eq("email", em).maybeSingle();
   if (cur?.confirmed_at && !cur.unsubscribed) return { ok: true, message: "You are already subscribed. Thank you!" };
   const confirmToken = (cur?.confirm_token as string | null) || crypto.randomUUID().replace(/-/g, "");
-  const fields = { confirm_token: confirmToken, unsubscribed: true, confirmed_at: null, consent_source: "homepage-form" };
+  const fields = { confirm_token: confirmToken, unsubscribed: true, confirmed_at: null, consent_source: src };
   const { error } = cur ? await db.from("newsletter_subscribers").update(fields).eq("email", em) : await db.from("newsletter_subscribers").insert({ email: em, ...fields });
   if (error) { console.error("newsletter failed:", error.message); return { ok: false, message: "Could not sign you up. Please try again." }; }
   const st = await getSiteSettings();
