@@ -4,6 +4,7 @@ import { Instagram, Facebook, Youtube, Music2, Mail, Phone, MapPin, MessageCircl
 import { getSiteSettings } from "@/lib/data/site";
 import { getStoreCategories } from "@/lib/data/categories";
 import Reveal from "@/components/motion/Reveal";
+import NewsletterForm from "@/components/newsletter/NewsletterForm";
 const cols = [
   { h: "Shop", l: [["Skin Care", "/category/skin-care"], ["Hair Care", "/category/hair-care"], ["Body Care", "/category/body-care"], ["Health & Wellness", "/category/health-wellness"], ["Oral Care", "/category/oral-care"], ["New Arrivals", "/new-arrivals"], ["Sale", "/sale"]] },
   { h: "Customer Care", l: [["Contact Us", "/contact"], ["Shipping", "/shipping"], ["Returns", "/returns"], ["FAQ", "/faq"], ["Track Order", "/track-order"]] },
@@ -25,7 +26,8 @@ export default async function Footer() {
           {wa && <li><a href={`https://wa.me/${wa}`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 transition-transform duration-200 hover:translate-x-1 hover:text-goldonforest"><MessageCircle size={16} />WhatsApp</a></li>}
           {s.address && <li className="flex items-start gap-2"><MapPin size={16} className="mt-0.5 shrink-0" /><span>{s.address}</span></li>}
           {s.hours && <li className="pl-6 text-onforest/60">{s.hours}</li>}
-        </ul></Reveal>
+        </ul>
+        <div className="mt-6"><h3 className="mb-2 font-semibold text-onforest">Newsletter</h3><NewsletterForm source="footer-form" dark /></div></Reveal>
       {columns.map((c, k) => <Reveal key={c.h} index={k + 1}><div><h3 className="mb-4 font-semibold text-onforest">{c.h}</h3><ul className="space-y-2 text-sm">{c.l.map(([t, h]) => <li key={t}><Link href={h} className="inline-block transition-transform duration-200 hover:translate-x-1 hover:text-goldonforest">{t}</Link></li>)}</ul></div></Reveal>)}
       <Reveal index={4}><div><h3 className="mb-4 font-semibold text-onforest">Social</h3>
         {social.length ? <ul className="space-y-2 text-sm">{social.map(([I, n, url]) => <li key={n}><a href={url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 transition-transform duration-200 hover:translate-x-1 hover:text-goldonforest"><I size={16} />{n}</a></li>)}</ul> : <p className="text-sm text-onforest/50">Follow us soon.</p>}</div></Reveal>

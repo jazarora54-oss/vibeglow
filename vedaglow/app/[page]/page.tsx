@@ -5,6 +5,7 @@ import { isPageSlug } from "@/lib/data/defaults";
 import { getFaqs, getPage, getSiteSettings } from "@/lib/data/site";
 import { Markdown } from "@/lib/markdown";
 import ContactForm from "@/components/pages/ContactForm";
+import NewsletterForm from "@/components/newsletter/NewsletterForm";
 type Props = { params: Promise<{ page: string }> };
 export async function generateMetadata(props: Props): Promise<Metadata> {
   const params = await props.params;
@@ -35,6 +36,7 @@ export default async function InfoPage(props: Props) {
         </ul>
         <ContactForm />
       </div>}
+      {slug === "contact" && <div className="mt-10 rounded-2xl bg-white p-6 shadow-card"><h2 className="font-display text-2xl font-semibold text-forest">Stay in the loop</h2><p className="mb-4 mt-1 text-sm text-ink/70">New products and offers by email. We will ask you to confirm your address first.</p><NewsletterForm source="contact-form" /></div>}
       {slug === "faq" && <div className="mt-8 divide-y divide-forest/10 rounded-2xl bg-white shadow-card">
         {faqs.map((f, i) => <details key={f.id ?? i} className="group px-5 py-4"><summary className="cursor-pointer list-none font-semibold text-forest">{f.question}</summary><p className="mt-2 leading-relaxed text-ink/80">{f.answer}</p></details>)}
       </div>}
