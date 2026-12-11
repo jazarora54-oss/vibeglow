@@ -82,4 +82,12 @@ export function welcomeEmail(b: Brand, p: { code: string; unsubscribeUrl: string
     `${helpFooter(b)}<br>You are receiving this because you subscribed at ${esc(b.store_name)}. <a href="${esc(p.unsubscribeUrl)}" style="color:#123d28">Unsubscribe</a>`);
   return { subject: `Welcome to ${b.store_name}`, html, text: `Welcome to ${b.store_name}. Thank you for subscribing.${p.code ? `\nYour code: ${p.code}` : ""}\n${siteUrl()}/shop\nUnsubscribe: ${p.unsubscribeUrl}` };
 }
+/** News / new product / sale alert for confirmed newsletter subscribers. Always carries an unsubscribe link. No fake prices: only what the product really has. */
+export function subscriberAlertEmail(b: Brand, p: { subject: string; headline: string; message: string; product?: { name: string; slug: string; image?: string; price: number; compareAt?: number }; unsubscribeUrl: string }) {
+  const pr = p.product, ok = pr && pr.compareAt && pr.compareAt > pr.price;
+  const link = pr ? `${siteUrl()}/product/${pr.slug}` : `${siteUrl()}/shop`;
+  const html = wrap(b, `<h2 style="margin:0 0 12px;color:#123d28">${esc(p.headline)}</h2>${p.message ? `<p>${esc(p.message).replace(/\r?\n/g, "<br>")}</p>` : ""}${pr ? `${/^https:\/\//.test(pr.image ?? "") ? `<p><img src="${esc(pr.image)}" alt="${esc(pr.name)}" width="320" style="max-width:100%;height:auto;border-radius:8px;border:0"></p>` : ""}<p style="font-size:18px;margin:8px 0"><b>${esc(pr.name)}</b><br><span style="color:#b8862b;font-weight:bold">${money(pr.price)}</span>${ok ? ` <span style="color:#888;text-decoration:line-through;font-size:14px">${money(pr.compareAt as number)}</span>` : ""}</p>` : ""}${btn(link, pr ? "View product" : "Shop now")}`,
+    `${helpFooter(b)}<br>You are receiving this because you subscribed to news and offers at ${esc(b.store_name)}. <a href="${esc(p.unsubscribeUrl)}" style="color:#123d28">Unsubscribe</a>`);
+  return { subject: p.subject, html, text: `${p.headline}\n${p.message}\n${pr ? `${pr.name} - ${money(pr.price)}\n` : ""}${link}\nUnsubscribe: ${p.unsubscribeUrl}` };
+}
 
