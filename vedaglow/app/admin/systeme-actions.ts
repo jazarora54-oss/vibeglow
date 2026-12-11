@@ -20,5 +20,5 @@ export async function setSystemeEnabled(on: boolean): Promise<Res> {
 }
 /** Sends one small batch; the page calls it again until nothing is left (the free plan allows 30 requests a minute). */
 export async function runSystemeSync(): Promise<Res & { remaining?: number; pushed?: number; failed?: number }> {
-  try { await admin(); const r = await syncBatch(needSvc(), 5); revalidatePath("/admin/systeme"); return { ok: !r.note, message: r.note ?? `Sent ${r.pushed}, unsubscribed tagged ${r.tagged}, failed ${r.failed}.`, remaining: r.remaining, pushed: r.pushed, failed: r.failed }; } catch (e) { return fail(e); }
+  try { await admin(); const r = await syncBatch(needSvc(), 5); revalidatePath("/admin/systeme"); return { ok: !r.note, message: r.note ?? `Sent ${r.pushed}, unsubscribed tagged ${r.tagged}, failed ${r.failed}.${r.warn ? ` ${r.warn}` : ""}`, remaining: r.remaining, pushed: r.pushed, failed: r.failed }; } catch (e) { return fail(e); }
 }

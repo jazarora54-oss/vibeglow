@@ -41,10 +41,10 @@ export async function testConnection(db: SupabaseClient): Promise<{ ok: boolean;
   if (!out.ok) await log(db, "error", "test", out.message);
   return out;
 }
-async function tagId(db: SupabaseClient, name: string): Promise<{ id?: number | string; error?: string }> {
+async function tagId(db: SupabaseClient, name: string): Promise<{ id?: number | string; error?: string; planLimit?: boolean }> {
   const st = await getState(db); const known = st.tags?.[name]; if (known) return { id: known };
   const list = await call("GET", "/tags?limit=100"); let id = list.ok ? items(list.data).find(t => t?.name === name)?.id : undefined;
-  if (!id) { const c = await call("POST", "/tags", { name }); if (!c.ok) return { error: `Tag "${name}": ${c.error}` }; id = c.data?.id; }
+  if (!id) { const c = await call("POST", "/tags", { name }); if (!c.ok) return { error: `Tag "${name}": ${c.error}`, planLimit: c.status === 422 && /upgrade|plan|limit/i.test(c.error ?? "") }; id = c.data?.id; }
   if (!id) return { error: `Tag "${name}": no id returned` };
   await patchState(db, { tags: { ...(st.tags ?? {}), [name]: id } }); return { id };
 }
@@ -62,7 +62,7 @@ async function pushContact(db: SupabaseClient, email: string, tag: string): Prom
   return { ok: true, contactId: id };
 }
 /** One small batch (kept small: the free plan allows 30 requests a minute). Only people who CONFIRMED their subscription are sent. People who unsubscribed get the "Unsubscribed" tag. */
-export async function syncBatch(db: SupabaseClient, limit = 5): Promise<{ pushed: number; failed: number; tagged: number; remaining: number; note?: string }> {
+export async function syncBatch(db: SupabaseClient, limit = 5): Promise<{ pushed: number; failed: number; tagged: number; remaining: number; note?: string; warn?: string }> {
   const st = await getState(db);
   if (!systemeConfigured()) return { pushed: 0, failed: 0, tagged: 0, remaining: 0, note: "SYSTEME_API_KEY is not set." };
   if (!st.enabled) return { pushed: 0, failed: 0, tagged: 0, remaining: 0, note: "Marketing sync is switched off." };
@@ -73,13 +73,18 @@ export async function syncBatch(db: SupabaseClient, limit = 5): Promise<{ pushed
     if (o.ok) { pushed++; await db.from("newsletter_subscribers").update({ systeme_contact_id: o.contactId, systeme_synced_at: new Date().toISOString(), systeme_error: null }).eq("id", r.id); }
     else { failed++; await db.from("newsletter_subscribers").update({ systeme_error: (o.error ?? "failed").slice(0, 200) }).eq("id", r.id); await log(db, "error", "sync", `${mask(r.email)}: ${o.error}`); }
   }
-  const { data: un } = await db.from("newsletter_subscribers").select("id,email,systeme_contact_id").eq("unsubscribed", true).not("systeme_contact_id", "is", null).is("systeme_unsub_at", null).limit(Math.max(1, limit - (todo?.length ?? 0)));
+  // The free plan has room for only one tag. When Systeme.io refuses the "Unsubscribed" tag, say so clearly once and pause that part for 24 hours instead of failing on every run.
+  const PLAN_NOTE = `Your Systeme.io plan has no room for the "${TAG_UNSUB}" tag (free plan). Unsubscribed people were NOT tagged there. Send marketing from VedaGlow (Admin → Subscribers) or remove unsubscribed contacts in Systeme.io by hand.`;
+  const blockedAt = st.unsub_blocked_at ? Date.parse(st.unsub_blocked_at) : 0; let blocked = Boolean(blockedAt && Date.now() - blockedAt < 864e5), warn: string | undefined = blocked ? PLAN_NOTE : undefined;
+  const { data: un } = blocked ? { data: [] as { id: number | string; email: string; systeme_contact_id: string }[] } : await db.from("newsletter_subscribers").select("id,email,systeme_contact_id").eq("unsubscribed", true).not("systeme_contact_id", "is", null).is("systeme_unsub_at", null).limit(Math.max(1, limit - (todo?.length ?? 0)));
   for (const r of un ?? []) {
-    const t = await tagId(db, TAG_UNSUB); const a = t.id ? await call("POST", `/contacts/${r.systeme_contact_id}/tags`, { tagId: t.id }) : { ok: false, status: 0, error: t.error } as R;
+    const t = await tagId(db, TAG_UNSUB);
+    if (t.planLimit) { blocked = true; warn = PLAN_NOTE; await patchState(db, { unsub_blocked_at: new Date().toISOString() }); await log(db, "error", "unsubscribe-tag", PLAN_NOTE); break; }
+    const a = t.id ? await call("POST", `/contacts/${r.systeme_contact_id}/tags`, { tagId: t.id }) : { ok: false, status: 0, error: t.error } as R;
     if (a.ok || a.status === 409 || a.status === 422) { tagged++; await db.from("newsletter_subscribers").update({ systeme_unsub_at: new Date().toISOString() }).eq("id", r.id); } else { failed++; await log(db, "error", "unsubscribe-tag", `${mask(r.email)}: ${a.error}`); }
   }
   const { count: c1 } = await db.from("newsletter_subscribers").select("id", { count: "exact", head: true }).eq("unsubscribed", false).not("confirmed_at", "is", null).is("systeme_synced_at", null);
-  const { count: c2 } = await db.from("newsletter_subscribers").select("id", { count: "exact", head: true }).eq("unsubscribed", true).not("systeme_contact_id", "is", null).is("systeme_unsub_at", null);
+  const { count: c2 } = blocked ? { count: 0 } : await db.from("newsletter_subscribers").select("id", { count: "exact", head: true }).eq("unsubscribed", true).not("systeme_contact_id", "is", null).is("systeme_unsub_at", null);
   if (pushed + tagged > 0) { await patchState(db, { last_ok_at: new Date().toISOString() }); await log(db, "info", "sync", `Sent ${pushed} contact(s), tagged ${tagged} unsubscribed.`); }
-  return { pushed, failed, tagged, remaining: (c1 ?? 0) + (c2 ?? 0) };
+  return { pushed, failed, tagged, remaining: (c1 ?? 0) + (c2 ?? 0), warn };
 }
