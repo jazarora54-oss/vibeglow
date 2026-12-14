@@ -11,15 +11,26 @@ import { lbOzToG, shippingBadge, splitLbOz, weightText, DEFAULT_HANDLING_DAYS } 
 import ImageUploader from "./ImageUploader";
 import { btn, btn2, btnDanger, card, inp, lbl } from "./ui";
 
-const SPEC_STD = ["Brand", "Type", "Suitable For", "Department", "Color", "Hair Color Shade", "Product Line", "Formulation", "Features", "Active Ingredients", "Key Ingredients", "Hair Type", "Skin Type", "Scent", "Volume", "Unit Quantity", "Unit Type", "Body Area", "Package Type", "Period After Opening", "California Prop 65 Warning"];
+const SPEC_ALL = ["Brand", "Type", "Size", "Suitable For", "Department", "Color", "Hair Color Shade", "Product Line", "Formulation", "Features", "Active Ingredients", "Key Ingredients", "Hair Type", "Skin Type", "Scent", "Volume", "Unit Quantity", "Unit Type", "Body Area", "Package Type", "Period After Opening", "California Prop 65 Warning"];
+/** Brand, Type, Size and Suitable For are typed ONCE, in Item specifics (like eBay). They are copied to the product fields on save. */
+const CORE: [string, "brand" | "product_type" | "size" | "suitable_for"][] = [["Brand", "brand"], ["Type", "product_type"], ["Size", "size"], ["Suitable For", "suitable_for"]];
+const SPEC_STD = ["Brand", "Type", "Size", "Suitable For", "Features"];
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/** Existing products: show their saved brand/type/size/suitable-for inside the specifics list so nothing is typed twice. */
+const withCore = (x: ProductInput): ProductInput => { const sp = x.specifics ?? [];
+  const core = CORE.map(([n, k]) => ({ name: n, value: (sp.find(s => same(s.name, n))?.value ?? "").trim() || String((k === "size" ? x.size || x.size_quantity : x[k]) ?? "").trim() }));
+  return { ...x, specifics: [...core, ...sp.filter(s => !CORE.some(([n]) => same(s.name, n)))] }; };
+/** On save: the specifics rows win; an emptied row clears the field. */
+const syncCore = (x: ProductInput): ProductInput => { const sp = x.specifics ?? []; const out: ProductInput = { ...x };
+  for (const [n, k] of CORE) { const row = sp.find(s => same(s.name, n)); if (row) out[k] = row.value.trim() || undefined; } return out; };
 export const emptyProduct = (): ProductInput => ({ id: "", slug: "", name: "", short_description: "", category: "skin-care", price: 0, images: [], visual: { kind: "bottle", label: "", color: "#E9D2B4" }, tags: [], stock: 0, is_active: true, sort_priority: 0, condition: "New", specifics: SPEC_STD.map(name => ({ name, value: "" })) });
 const TAGS: Product["tags"][number][] = ["new", "best-seller", "featured", "sale"];
 const KINDS = ["bottle", "jar", "tube", "dropper", "pump"] as const;
-const SPEC_IDEAS = ["Type", "Suitable For", "Department", "Color", "Hair Color Shade", "Product Line", "Formulation", "Features", "Active Ingredients", "Key Ingredients", "Hair Type", "Skin Type", "Scent", "Volume", "Unit Quantity", "Unit Type", "Body Area", "Package Type", "Period After Opening", "California Prop 65 Warning", "Free from", "Certification", "Target age"];
-const TEXTS: [keyof ProductInput, string][] = [["description", "Description"], ["benefits", "Benefits"], ["ingredients", "Ingredients"], ["how_to_use", "How to use"], ["size_quantity", "Size / quantity note"], ["shipping_info", "Shipping info"], ["return_info", "Return info"]];
+const SPEC_IDEAS = ["Department", "Color", "Hair Color Shade", "Product Line", "Formulation", "Features", "Active Ingredients", "Key Ingredients", "Hair Type", "Skin Type", "Scent", "Volume", "Unit Quantity", "Unit Type", "Body Area", "Package Type", "Period After Opening", "California Prop 65 Warning", "Free from", "Certification", "Target age"];
+const TEXTS: [keyof ProductInput, string][] = [["description", "Description"], ["benefits", "Benefits"], ["ingredients", "Ingredients (full list)"], ["how_to_use", "How to use"]];
 
 export default function ProductForm({ initial, isNew, defaultFlat = 5.99, categories }: { initial: ProductInput; isNew: boolean; defaultFlat?: number; categories: { slug: string; name: string }[] }) {
-  const [p, setP] = useState<ProductInput>(initial); const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null); const [pending, start] = useTransition(); const [slugTouched, setSlugTouched] = useState(!isNew); const router = useRouter();
+  const [p, setP] = useState<ProductInput>(() => withCore(initial)); const [msg, setMsg] = useState<{ ok: boolean; t: string } | null>(null); const [pending, start] = useTransition(); const [slugTouched, setSlugTouched] = useState(!isNew); const router = useRouter();
   const set = <K extends keyof ProductInput>(k: K, v: ProductInput[K]) => setP(x => ({ ...x, [k]: v }));
   const variants = p.variants ?? [];
   const w0 = splitLbOz(initial.weight_g); const [lb, setLb] = useState(w0.lb ? String(w0.lb) : ""); const [oz, setOz] = useState(w0.oz ? String(w0.oz) : "");
@@ -31,10 +42,8 @@ export default function ProductForm({ initial, isNew, defaultFlat = 5.99, catego
   const specifics = p.specifics ?? [];
   const setSpec = (i: number, patch: Partial<{ name: string; value: string }>) => set("specifics", specifics.map((x, k) => k === i ? { ...x, ...patch } : x));
   const addSpec = (name = "") => set("specifics", [...specifics, { name, value: "" }]);
-  const addAllSpecs = () => set("specifics", [...specifics, ...SPEC_STD.filter(n => !specifics.some(x => x.name.trim().toLowerCase() === n.toLowerCase())).map(name => ({ name, value: "" }))]);
-  const fromBasics = () => { const want: [string, string | undefined][] = [["Brand", p.brand], ["Type", p.product_type], ["Suitable For", p.suitable_for], ["Volume", p.size || p.size_quantity], ["Key Ingredients", undefined]]; const next = [...specifics];
-    for (const [n, v] of want) { const val = (v ?? "").trim(); if (!val) continue; const i = next.findIndex(x => x.name.trim().toLowerCase() === n.toLowerCase()); if (i < 0) next.push({ name: n, value: val }); else if (!next[i].value.trim()) next[i] = { ...next[i], value: val }; } set("specifics", next); };
-  const auto = autoSeo(p); const effT = (p.seo_title ?? "").trim() || auto.title, effD = (p.seo_description ?? "").trim() || auto.description;
+  const addAllSpecs = () => set("specifics", [...specifics, ...SPEC_ALL.filter(n => !specifics.some(x => x.name.trim().toLowerCase() === n.toLowerCase())).map(name => ({ name, value: "" }))]);
+  const eff = syncCore(p); const auto = autoSeo(eff); const effT = (p.seo_title ?? "").trim() || auto.title, effD = (p.seo_description ?? "").trim() || auto.description;
   const fillSeo = () => setP(x => ({ ...x, seo_title: auto.title, seo_description: auto.description, seo_keywords: auto.keywords }));
   const checks: [boolean, string][] = [
     [p.name.trim().split(/\s+/).filter(Boolean).length >= 3, "Product name has 3 or more words (e.g. “Onion Hair Oil 100ml”)"],
@@ -43,14 +52,14 @@ export default function ProductForm({ initial, isNew, defaultFlat = 5.99, catego
     [p.images.length >= 3, "3 or more photos (buyers trust products with several photos)"],
     [(p.description ?? "").trim().length >= 150, "Description is 150+ characters"],
     [specifics.filter(x => x.name.trim() && x.value.trim()).length >= 3, "3 or more item specifics (like eBay)"],
-    [Boolean(p.brand?.trim()), "Brand is filled in"],
+    [Boolean(eff.brand?.trim()), "Brand is filled in"],
     [Boolean(p.gtin?.trim()), "Barcode (GTIN/UPC) added. Needed for Google Shopping"],
   ];
   const score = Math.round((checks.filter(c => c[0]).length / checks.length) * 100);
   const save = () => start(async () => {
     setMsg(null);
     if (variants.some(v => !v.label.trim())) { setMsg({ ok: false, t: "Every variant needs a label (e.g. 15ml)." }); return; }
-    const r = await saveProduct({ ...p, slug: slugify(p.slug || p.name) });
+    const r = await saveProduct({ ...syncCore(p), slug: slugify(p.slug || p.name) });
     if (!r.ok) { setMsg({ ok: false, t: r.message ?? "Could not save." }); return; }
     setMsg({ ok: true, t: "Saved. Changes are live on the website." });
     if (isNew) router.replace(`/admin/products/${r.id}`); else router.refresh();
@@ -58,22 +67,19 @@ export default function ProductForm({ initial, isNew, defaultFlat = 5.99, catego
   const del = () => { if (!confirm(`Delete “${p.name}” permanently? This cannot be undone. (Tip: you can just turn it off with “Visible on website”.)`)) return; start(async () => { const r = await deleteProduct(p.id); if (r.ok) router.push("/admin/products"); else setMsg({ ok: false, t: r.message ?? "Could not delete." }); }); };
   return (
     <div className="space-y-5">
-      <nav aria-label="Product form sections" className="flex flex-wrap gap-2 text-sm">{([["basics", "1. Add product"], ["details", "2. Product details"], ["specifics", "3. Item specifics"], ["price", "4. Price & stock"], ["online", "5. Online price check"], ["photos", "6. Photos"], ["variants", "7. Variants"], ["shipping", "8. Shipping"], ["seo", "9. Google search (SEO)"]] as const).map(([id, l]) => <a key={id} href={`#sec-${id}`} className="rounded-full border border-forest/20 bg-white px-3 py-1.5 font-medium text-forest hover:bg-forest-100">{l}</a>)}</nav>
-      <section id="sec-basics" className={`${card} scroll-mt-4`}><h2 className="mb-4 font-display text-2xl font-semibold text-forest">1. Add product</h2>
+      <nav aria-label="Product form sections" className="flex flex-wrap gap-2 text-sm">{([["basics", "1. Title & category"], ["photos", "2. Photos"], ["specifics", "3. Item specifics"], ["details", "4. Description"], ["price", "5. Price & stock"], ["variants", "6. Variants"], ["online", "7. Online price check"], ["shipping", "8. Shipping"], ["seo", "9. Google search (SEO)"]] as const).map(([id, l]) => <a key={id} href={`#sec-${id}`} className="rounded-full border border-forest/20 bg-white px-3 py-1.5 font-medium text-forest hover:bg-forest-100">{l}</a>)}</nav>
+      <section id="sec-basics" className={`${card} scroll-mt-4`}><h2 className="mb-4 font-display text-2xl font-semibold text-forest">1. Title &amp; category</h2>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2"><label className={lbl} htmlFor="n">Product name *</label><input id="n" className={inp} value={p.name} onChange={e => { set("name", e.target.value); if (!slugTouched) set("slug", slugify(e.target.value)); }} /></div>
           <div><label className={lbl} htmlFor="s">URL slug</label><input id="s" className={inp} value={p.slug} onChange={e => { setSlugTouched(true); set("slug", e.target.value); }} /><p className="mt-1 text-xs text-ink/50">/product/{slugify(p.slug || p.name) || "…"}</p></div>
           <div><label className={lbl} htmlFor="c">Category</label><select id="c" className={inp} value={p.category} onChange={e => set("category", e.target.value as Product["category"])}>{[...categories, ...(categories.some(c => c.slug === p.category) ? [] : [{ slug: p.category, name: `${p.category} (not in your category list)` }])].map(c => <option key={c.slug} value={c.slug}>{c.name}</option>)}</select><p className="mt-1 text-xs text-ink/50">Add or rename categories in admin → Categories.</p></div>
           <div className="sm:col-span-2"><label className={lbl} htmlFor="sd">Short description</label><input id="sd" className={inp} value={p.short_description} onChange={e => set("short_description", e.target.value)} /></div>
-          <div><label className={lbl} htmlFor="b">Brand</label><input id="b" className={inp} value={p.brand ?? ""} onChange={e => set("brand", e.target.value)} /></div>
-          <div><label className={lbl} htmlFor="pt">Product type (e.g. Face Wash)</label><input id="pt" className={inp} value={p.product_type ?? ""} onChange={e => set("product_type", e.target.value)} /></div>
         </div></section>
 
-      <section id="sec-details" className={`${card} scroll-mt-4`}><h2 className="mb-4 font-display text-2xl font-semibold text-forest">2. Product details</h2>
-        <div className="grid gap-4">{TEXTS.map(([k, label]) => <div key={k}><label className={lbl} htmlFor={k}>{label}</label><textarea id={k} rows={k === "description" ? 4 : 2} className={inp} value={(p[k] as string) ?? ""} onChange={e => set(k, e.target.value as never)} /></div>)}
-          <div className="grid gap-4 sm:grid-cols-2"><div><label className={lbl} htmlFor="sf">Suitable for</label><input id="sf" className={inp} value={p.suitable_for ?? ""} onChange={e => set("suitable_for", e.target.value)} /></div><div><label className={lbl} htmlFor="sz">Size</label><input id="sz" className={inp} value={p.size ?? ""} onChange={e => set("size", e.target.value)} /></div></div></div></section>
+      <section id="sec-photos" className={`${card} scroll-mt-4`}><h2 className="mb-1 font-display text-2xl font-semibold text-forest">2. Photos</h2><p className="mb-3 text-sm text-ink/60">First image is the main one. Without photos the site shows a branded placeholder bottle.</p>
+        <ImageUploader value={p.images} onChange={v => set("images", v)} folder="products" /></section>
 
-      <section id="sec-specifics" className={`${card} scroll-mt-4`}><div className="mb-3 flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-display text-2xl font-semibold text-forest">3. Item specifics &amp; identifiers</h2><p className="text-sm text-ink/60">Like eBay: the more details, the more buyers (and Google) trust the listing. Shown in the “Specifications” tab.</p></div></div>
+      <section id="sec-specifics" className={`${card} scroll-mt-4`}><div className="mb-3 flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-display text-2xl font-semibold text-forest">3. Item specifics &amp; identifiers</h2><p className="text-sm text-ink/60">Like eBay: the more details, the more buyers (and Google) trust the listing. Shown once on the product page, under “Item specifics”. Brand, Type, Size and Suitable For are typed here only.</p></div></div>
         <div className="grid gap-4 sm:grid-cols-3">
           <div><label className={lbl} htmlFor="cond">Condition</label><select id="cond" className={inp} value={p.condition ?? "New"} onChange={e => set("condition", e.target.value)}><option>New</option><option>New – open box</option></select></div>
           <div><label className={lbl} htmlFor="gtin">Barcode (GTIN / UPC / EAN)</label><input id="gtin" className={inp} value={p.gtin ?? ""} onChange={e => set("gtin", e.target.value)} /></div>
@@ -81,13 +87,16 @@ export default function ProductForm({ initial, isNew, defaultFlat = 5.99, catego
           <div><label className={lbl} htmlFor="coo">Country of origin</label><input id="coo" className={inp} value={p.country_of_origin ?? ""} onChange={e => set("country_of_origin", e.target.value)} /></div>
           <div><label className={lbl} htmlFor="shelf">Shelf life / expiry</label><input id="shelf" className={inp} value={p.shelf_life ?? ""} onChange={e => set("shelf_life", e.target.value)} placeholder="24 months" /></div>
           <div className="sm:col-span-3"><label className={lbl} htmlFor="dim">Dimensions</label><input id="dim" className={inp} value={p.dimensions ?? ""} onChange={e => set("dimensions", e.target.value)} placeholder="12 × 5 × 5 cm (auto-filled from the package size)" /></div></div>
-        <div className="mt-5 rounded-xl border border-gold/40 bg-gold/5 p-3"><label className={lbl} htmlFor="itype">What item is this? (switches on the right boxes for it, like eBay)</label><select id="itype" className={inp} defaultValue="" onChange={e => { const t = itemTypeById(e.target.value); if (!t) return; set("specifics", applyItemType(specifics, t)); if (!p.product_type) set("product_type", t.type); if (categories.some(c => c.slug === t.category)) set("category", t.category as Product["category"]); }}><option value="">Choose: face wash, shampoo, hair colour…</option>{ITEM_TYPES.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}</select></div>
+        <div className="mt-5 rounded-xl border border-gold/40 bg-gold/5 p-3"><label className={lbl} htmlFor="itype">What item is this? (switches on the right boxes for it, like eBay)</label><select id="itype" className={inp} defaultValue="" onChange={e => { const t = itemTypeById(e.target.value); if (!t) return; { const next = applyItemType(specifics, t); const ti = next.findIndex(x => same(x.name, "Type")); set("specifics", ti >= 0 ? next.map((x, k) => k === ti && !x.value.trim() ? { ...x, value: t.type } : x) : [{ name: "Type", value: t.type }, ...next]); } if (categories.some(c => c.slug === t.category)) set("category", t.category as Product["category"]); }}><option value="">Choose: face wash, shampoo, hair colour…</option>{ITEM_TYPES.map(t => <option key={t.id} value={t.id}>{t.label}</option>)}</select></div>
         <div className="mt-5"><span className={lbl}>Item specifics (type the value next to each name; empty rows are ignored; add your own with “Add specific”)</span>
           {specifics.map((x, i) => <div key={i} className="mb-2 grid gap-2 sm:grid-cols-[1fr_2fr_auto]"><input aria-label="Specific name" className={inp} placeholder="Name (e.g. Skin type)" value={x.name} onChange={e => setSpec(i, { name: e.target.value })} /><input aria-label="Specific value" className={inp} placeholder="Value (e.g. All skin types)" value={x.value} onChange={e => setSpec(i, { value: e.target.value })} /><button type="button" aria-label="Remove" onClick={() => set("specifics", specifics.filter((_, k) => k !== i))} className="p-2 text-red-700"><Trash2 size={18} /></button></div>)}
-          <div className="mt-2 flex flex-wrap items-center gap-2"><button type="button" onClick={() => addSpec()} className={`${btn2} flex items-center gap-1`}><Plus size={16} />Add specific</button><button type="button" onClick={addAllSpecs} className={btn2}>Add all eBay fields</button><button type="button" onClick={fromBasics} className={btn2}>Copy from details above</button>
+          <div className="mt-2 flex flex-wrap items-center gap-2"><button type="button" onClick={() => addSpec()} className={`${btn2} flex items-center gap-1`}><Plus size={16} />Add specific</button><button type="button" onClick={addAllSpecs} className={btn2}>Add all eBay fields</button>
             <span className="text-xs text-ink/50">Quick add:</span>{SPEC_IDEAS.filter(n => !specifics.some(x => x.name === n)).map(n => <button key={n} type="button" onClick={() => addSpec(n)} className="rounded-full border border-forest/20 bg-white px-3 py-1 text-xs text-forest hover:bg-forest-100">{n}</button>)}</div></div></section>
 
-      <section id="sec-price" className={`${card} scroll-mt-4`}><h2 className="mb-4 font-display text-2xl font-semibold text-forest">4. Price &amp; stock</h2>
+      <section id="sec-details" className={`${card} scroll-mt-4`}><h2 className="mb-4 font-display text-2xl font-semibold text-forest">4. Description</h2>
+        <div className="grid gap-4">{TEXTS.map(([k, label]) => <div key={k}><label className={lbl} htmlFor={k}>{label}</label><textarea id={k} rows={k === "description" ? 4 : 2} className={inp} value={(p[k] as string) ?? ""} onChange={e => set(k, e.target.value as never)} /></div>)}</div></section>
+
+      <section id="sec-price" className={`${card} scroll-mt-4`}><h2 className="mb-4 font-display text-2xl font-semibold text-forest">5. Price &amp; stock</h2>
         <div className="grid gap-4 sm:grid-cols-4">
           <div><label className={lbl} htmlFor="pr">Price (USD) *</label><input id="pr" type="number" min={0} step="0.01" className={inp} value={p.price} onChange={e => set("price", e.target.value === "" ? ("" as unknown as number) : Number(e.target.value))} /></div>
           <div><label className={lbl} htmlFor="cp">Old price (strikethrough)</label><input id="cp" type="number" min={0} step="0.01" className={inp} value={p.compare_at_price ?? ""} onChange={e => set("compare_at_price", e.target.value ? Number(e.target.value) : undefined)} /></div>
@@ -96,11 +105,7 @@ export default function ProductForm({ initial, isNew, defaultFlat = 5.99, catego
         </div>
         <div className="mt-4"><span className={lbl}>Badges / sections on website</span><div className="flex flex-wrap gap-4">{TAGS.map(t => <label key={t} className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-forest" checked={p.tags.includes(t)} onChange={e => set("tags", e.target.checked ? [...p.tags, t] : p.tags.filter(x => x !== t))} />{t === "best-seller" ? "Best seller" : t[0].toUpperCase() + t.slice(1)}</label>)}</div></div></section>
 
-      <div id="sec-online" className="scroll-mt-4"><PriceCheck name={p.name} brand={p.brand} size={p.size_quantity ?? p.size} price={Number(p.price)} /></div>
-      <section id="sec-photos" className={`${card} scroll-mt-4`}><h2 className="mb-1 font-display text-2xl font-semibold text-forest">6. Photos</h2><p className="mb-3 text-sm text-ink/60">First image is the main one. Without photos the site shows a branded placeholder bottle.</p>
-        <ImageUploader value={p.images} onChange={v => set("images", v)} folder="products" /></section>
-
-      <section id="sec-variants" className={`${card} scroll-mt-4`}><div className="mb-3 flex items-center justify-between"><div><h2 className="font-display text-2xl font-semibold text-forest">7. Variants</h2><p className="text-sm text-ink/60">Optional: sizes or shades with their own price and stock.</p></div><button type="button" onClick={addVar} className={`${btn2} flex items-center gap-1`}><Plus size={16} />Add variant</button></div>
+      <section id="sec-variants" className={`${card} scroll-mt-4`}><div className="mb-3 flex items-center justify-between"><div><h2 className="font-display text-2xl font-semibold text-forest">6. Variants</h2><p className="text-sm text-ink/60">Optional: sizes or shades with their own price and stock.</p></div><button type="button" onClick={addVar} className={`${btn2} flex items-center gap-1`}><Plus size={16} />Add variant</button></div>
         {variants.map((v, i) => (<div key={v.id} className="mb-3 grid gap-2 rounded-lg border border-forest/10 p-3 sm:grid-cols-[1.2fr_1fr_1fr_1fr_1fr_auto]">
           <div><label className={lbl}>Label *</label><input className={inp} placeholder="15ml" value={v.label} onChange={e => setVar(i, { label: e.target.value, size: e.target.value })} /></div>
           <div><label className={lbl}>SKU</label><input className={inp} value={v.sku} onChange={e => setVar(i, { sku: e.target.value })} /></div>
@@ -109,6 +114,8 @@ export default function ProductForm({ initial, isNew, defaultFlat = 5.99, catego
           <div><label className={lbl}>Stock</label><input type="number" min={0} step="1" className={inp} value={v.stock} onChange={e => setVar(i, { stock: Number(e.target.value) })} /></div>
           <button type="button" aria-label="Remove variant" onClick={() => set("variants", variants.filter((_, k) => k !== i))} className="self-end p-2 text-red-700"><Trash2 size={18} /></button></div>))}
         {variants.length === 0 && <p className="text-sm text-ink/50">No variants. The product uses the single price and stock above.</p>}</section>
+
+      <div id="sec-online" className="scroll-mt-4"><PriceCheck name={p.name} brand={eff.brand} size={eff.size} price={Number(p.price)} /></div>
 
       <section id="sec-shipping" className={`${card} scroll-mt-4`}><h2 className="mb-1 font-display text-2xl font-semibold text-forest">8. Shipping</h2><p className="mb-4 text-sm text-ink/60">Choose how shipping works for this listing, like on eBay. Customers see it on the product page and at checkout.</p>
         <div className="grid gap-3 md:grid-cols-3" role="radiogroup" aria-label="Shipping type">
@@ -122,13 +129,14 @@ export default function ProductForm({ initial, isNew, defaultFlat = 5.99, catego
           <div className="sm:col-span-2"><span className={lbl}>Package weight {mode === "calculated" ? "*" : ""}</span><div className="flex items-center gap-2"><input aria-label="Pounds" type="number" min={0} step="1" className={inp} value={lb} placeholder="0" onChange={e => setWeight(e.target.value, oz)} /><span className="text-sm">lb</span><input aria-label="Ounces" type="number" min={0} step="0.1" className={inp} value={oz} placeholder="0" onChange={e => setWeight(lb, e.target.value)} /><span className="text-sm">oz</span></div>{p.weight_g ? <p className="mt-1 text-xs text-ink/50">= {weightText(p.weight_g)} ({Math.round(p.weight_g)} g)</p> : <p className="mt-1 text-xs text-ink/50">One item, packed, without the shipping box.</p>}</div>
           <div className="sm:col-span-2"><span className={lbl}>Package size, inches (L × W × H)</span><div className="flex items-center gap-2">{(["pkg_length_in", "pkg_width_in", "pkg_height_in"] as const).map((k, i) => <span key={k} className="flex flex-1 items-center gap-2">{i > 0 && <span className="text-ink/40">×</span>}<input aria-label={["Length", "Width", "Height"][i]} type="number" min={0} step="0.1" className={inp} value={p[k] ?? ""} placeholder={["L", "W", "H"][i]} onChange={e => set(k, numOrU(e.target.value))} /></span>)}</div></div>
           <div className="sm:col-span-2"><label className={lbl} htmlFor="hd">Handling time</label><select id="hd" className={inp} value={p.handling_days ?? ""} onChange={e => set("handling_days", e.target.value === "" ? undefined : Number(e.target.value))}><option value="">Store default ({DEFAULT_HANDLING_DAYS} business days)</option><option value={0}>Same day</option><option value={1}>1 business day</option><option value={2}>2 business days</option><option value={3}>3 business days</option><option value={5}>5 business days</option><option value={7}>7 business days</option><option value={10}>10 business days</option></select><p className="mt-1 text-xs text-ink/50">How long you need to pack it and hand it to the carrier.</p></div></div>
+        <div className="mt-5 grid gap-4 sm:grid-cols-2"><div><label className={lbl} htmlFor="shi">Shipping note (optional, shown on the product page)</label><textarea id="shi" rows={2} className={inp} value={p.shipping_info ?? ""} onChange={e => set("shipping_info", e.target.value)} /></div><div><label className={lbl} htmlFor="ret">Return note (optional)</label><textarea id="ret" rows={2} className={inp} value={p.return_info ?? ""} onChange={e => set("return_info", e.target.value)} /></div></div>
         <p className="mt-4 text-sm">Customers will see: <span className={`ml-1 rounded-md px-2.5 py-1 text-xs font-semibold ${badge.kind === "free" ? "bg-forest text-onforest" : "bg-cream-dark text-forest"}`}>{badge.text}</span></p></section>
 
       <section id="sec-seo" className={`${card} scroll-mt-4`}><div className="mb-3 flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-display text-2xl font-semibold text-forest">9. Google search (SEO) &amp; ranking</h2><p className="text-sm text-ink/60">Leave search fields empty and they are written for you automatically when you save.</p></div><button type="button" onClick={fillSeo} className={btn2}>Auto-fill search text</button></div>
         <div className="rounded-xl border border-forest/10 bg-cream p-4"><p className="truncate text-lg text-blue-700">{effT}</p><p className="truncate text-xs text-green-700">{(process.env.NEXT_PUBLIC_SITE_URL || "your-website").replace(/^https?:\/\//, "")} › product › {slugify(p.slug || p.name) || "…"}</p><p className="mt-1 text-sm text-ink/70">{effD}</p></div>
         <label className="mt-3 flex items-center gap-2 text-sm font-semibold"><input type="checkbox" className="h-4 w-4 accent-forest" checked={Boolean(p.seo_noindex)} onChange={e => set("seo_noindex", e.target.checked)} />Hide this product from Google (customers can still buy it with the link)</label>
         <div className="mt-4 grid gap-4">
-          <div><label className={lbl} htmlFor="st">Search title <span className="font-normal normal-case">({(p.seo_title ?? "").length}/60)</span></label><input id="st" className={inp} maxLength={90} value={p.seo_title ?? ""} onChange={e => set("seo_title", e.target.value)} placeholder={auto.title} /></div>
+          <div><label className={lbl} htmlFor="seot">Search title <span className="font-normal normal-case">({(p.seo_title ?? "").length}/60)</span></label><input id="seot" className={inp} maxLength={90} value={p.seo_title ?? ""} onChange={e => set("seo_title", e.target.value)} placeholder={auto.title} /></div>
           <div><label className={lbl} htmlFor="sdsc">Search description <span className="font-normal normal-case">({(p.seo_description ?? "").length}/160)</span></label><textarea id="sdsc" rows={2} maxLength={300} className={inp} value={p.seo_description ?? ""} onChange={e => set("seo_description", e.target.value)} placeholder={auto.description} /></div>
           <div><label className={lbl} htmlFor="skw">Keywords (separate with commas)</label><input id="skw" className={inp} value={p.seo_keywords ?? ""} onChange={e => set("seo_keywords", e.target.value)} placeholder={auto.keywords} /></div></div>
         <div className="mt-5 grid gap-5 md:grid-cols-2">
