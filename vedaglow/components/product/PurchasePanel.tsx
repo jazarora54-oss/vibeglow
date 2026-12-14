@@ -9,13 +9,14 @@ import Stars from "@/components/ui/Stars";
 import QuantitySelector from "./QuantitySelector";
 import StockStatus from "./StockStatus";
 import { useSelection, type Kind } from "./ProductSelection";
+import { activeTier } from "@/lib/cart/bulk";
 import { DEFAULT_HANDLING_DAYS, shippingBadge } from "@/lib/shipping/rules";
 export default function PurchasePanel() {
   const { product, variant: v, price, compare, pct, stock, sku, out, qty, setQty, sizes, colors, scents, choose, added, add, buyNow } = useSelection();
   const [notify, setNotify] = useState<"idle" | "form" | "done">("idle");
   const { toggleWishlist, wishlist, shipCfg } = useCart(); const liked = wishlist.includes(product.id);
   const ship = shippingBadge(product, shipCfg); const hd = product.handling_days ?? DEFAULT_HANDLING_DAYS;
-  const vs = product.variants ?? [];
+  const vs = product.variants ?? []; const bulk = (product.bulk_tiers ?? []).filter(t => t.price < price);
   const points = (product.benefits ?? "").split(/\n|;|•/).map(x => x.replace(/^[-*\s]+/, "").trim()).filter(x => x && x.length <= 32).slice(0, 3);
   const opt = (on: boolean, empty: boolean) => `rounded-lg border-2 px-4 py-2 text-sm font-medium transition-all duration-200 active:scale-95 ${on ? "border-forest bg-forest-100 text-forest shadow-sm" : "border-forest/15 bg-white hover:border-forest/50"} ${empty ? "text-ink/40 line-through" : ""}`;
   const group = (kind: Kind, label: string, vals: string[]) => (
@@ -34,6 +35,9 @@ export default function PurchasePanel() {
       </div>
       <p className="vg-rise vg-d5 mt-4 max-w-prose text-lg leading-relaxed text-ink/80">{product.short_description}</p>
       {points.length > 0 && <ul className="vg-rise vg-d6 mt-5 flex flex-wrap gap-2.5" aria-label="Highlights">{points.map((t, i) => { const I = [Leaf, Droplet, ShieldCheck][i % 3]; return <li key={t} className="flex items-center gap-2 rounded-full border border-forest/15 bg-white px-4 py-2 text-sm font-medium text-forest shadow-sm"><I size={16} strokeWidth={1.8} className="text-gold-dark" />{t}</li>; })}</ul>}
+      {bulk.length > 0 && <div className="vg-rise vg-d6 mt-5 rounded-xl border border-forest/15 bg-white p-4 sm:max-w-md"><p className="text-sm font-semibold text-forest">Bulk savings</p>
+        <ul className="mt-2 grid gap-2">{[{ min_qty: 1, price }, ...bulk].map((t, i, a) => { const hi = a[i + 1]?.min_qty; const on = (activeTier(bulk, qty)?.min_qty ?? 1) === t.min_qty;
+          return <li key={t.min_qty}><button type="button" disabled={t.min_qty > stock} onClick={() => setQty(Math.min(Math.max(t.min_qty, 1), stock))} aria-pressed={on} className={`flex w-full items-center justify-between rounded-lg border-2 px-3 py-2 text-sm transition ${on ? "border-forest bg-forest-100 text-forest" : "border-forest/15 hover:border-forest/50"} disabled:opacity-40`}><span>{i === 0 ? "Buy 1" : i === a.length - 1 ? `Buy ${t.min_qty} or more` : `Buy ${t.min_qty}${hi && hi - 1 > t.min_qty ? ` to ${hi - 1}` : ""}`}</span><span className="font-semibold">{money(t.price)}/ea{i > 0 && price > 0 && <span className="ml-2 text-xs font-bold text-red-700">SAVE {Math.round((1 - t.price / price) * 100)}%</span>}</span></button></li>; })}</ul></div>}
       {sizes.length > 0 && group("size", "Size", sizes)}
       {colors.length > 0 && group("color", "Color", colors)}
       {scents.length > 0 && group("scent", "Scent / Flavor", scents)}
