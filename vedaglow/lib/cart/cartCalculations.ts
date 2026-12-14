@@ -1,5 +1,6 @@
 import type { CartItem, Coupon, Deal, OrderSummary } from "@/types";
 import { calculateDeals } from "./deals";
+import { calculateBulk } from "./bulk";
 import { DEMO_COUPONS, TAX_RATE } from "./config";
 import { estimateShipping, lineFromCart, type ShipConfig } from "@/lib/shipping/rules";
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -23,7 +24,10 @@ export function calculateFreeShippingProgress(subtotal: number, freeOver: number
 export function calculateSummary(items: CartItem[], coupon?: Coupon | null, shipping: { amount: number; pending?: boolean } = { amount: 0 }, deals: Deal[] = []): OrderSummary {
   const subtotal = calculateSubtotal(items);
   // Sales (admin -> Deals) come off first; a coupon then applies to what is left. Together they can never go below zero.
-  const dr = calculateDeals(items, deals);
+  // Bulk-buy prices come first. A product that has a bulk price is left out of the deals, so one unit never gets two discounts.
+  const bk = calculateBulk(items);
+  const dd = calculateDeals(items.filter(i => !(i.product_id in bk.byProduct)), deals);
+  const dr = { total: r2(bk.total + dd.total), byProduct: { ...dd.byProduct, ...bk.byProduct }, applied: [...bk.applied, ...dd.applied] };
   // An "offer" coupon is tied to one product: the discount applies to that product's lines only.
   const base = coupon?.product_id ? Math.max(calculateSubtotal(items.filter(i => i.product_id === coupon.product_id)) - (dr.byProduct[coupon.product_id] ?? 0), 0) : Math.max(subtotal - dr.total, 0);
   const discount = calculateDiscount(base, coupon);
