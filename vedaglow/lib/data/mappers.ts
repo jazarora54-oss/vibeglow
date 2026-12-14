@@ -1,5 +1,6 @@
 import type { Product } from "@/types";
 import { asMode } from "@/lib/shipping/rules";
+import { cleanTiers } from "@/lib/cart/bulk";
 const u = <T,>(v: T | null | undefined) => v ?? undefined;
 const n = (v: unknown) => (v != null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : undefined);
 const nn = (v: unknown, min = 0) => { const x = Number(v); return v != null && v !== "" && Number.isFinite(x) && x >= min ? Math.round(x * 100) / 100 : null; };
@@ -19,7 +20,7 @@ export function rowToProduct(r: any): Product {
     specifics: Array.isArray(r.specifics) ? r.specifics : [], faqs: cleanFaqs(r.faqs), sort_priority: r.sort_priority ?? 0, gtin: u(r.gtin), mpn: u(r.mpn), condition: u(r.condition),
     weight_g: r.weight_g != null ? Number(r.weight_g) : undefined, dimensions: u(r.dimensions), country_of_origin: u(r.country_of_origin), shelf_life: u(r.shelf_life),
     shipping_mode: asMode(r.shipping_mode), shipping_flat_price: n(r.shipping_flat_price), shipping_extra_price: n(r.shipping_extra_price), handling_days: n(r.handling_days), pkg_length_in: n(r.pkg_length_in), pkg_width_in: n(r.pkg_width_in), pkg_height_in: n(r.pkg_height_in),
-    variants: Array.isArray(r.variants) && r.variants.length ? r.variants : undefined, stock: r.stock ?? 0, created_at: r.created_at,
+    variants: Array.isArray(r.variants) && r.variants.length ? r.variants : undefined, bulk_tiers: cleanTiers(r.bulk_tiers, Number(r.price)).length ? cleanTiers(r.bulk_tiers, Number(r.price)) : undefined, stock: r.stock ?? 0, created_at: r.created_at,
   };
 }
 export type ProductInput = Omit<Product, "created_at" | "rating" | "review_count"> & { is_active: boolean };
@@ -48,7 +49,7 @@ export function productToRow(p: ProductInput) {
     description: blank(p.description), ingredients: blank(p.ingredients), benefits: blank(p.benefits), how_to_use: blank(p.how_to_use), size_quantity: blank(p.size_quantity),
     shipping_info: blank(p.shipping_info), return_info: blank(p.return_info), suitable_for: blank(p.suitable_for), sku: blank(p.sku), product_type: blank(p.product_type), size: blank(p.size),
     category: p.category, price: Number(p.price), compare_at_price: p.compare_at_price ? Number(p.compare_at_price) : null,
-    images: p.images, visual: p.visual, tags: p.tags, variants, ...(p.faqs !== undefined ? { faqs: cleanFaqs(p.faqs) ?? null } : {}),
+    images: p.images, visual: p.visual, tags: p.tags, variants, ...(p.bulk_tiers !== undefined ? { bulk_tiers: cleanTiers(p.bulk_tiers, Number(p.price)) } : {}), ...(p.faqs !== undefined ? { faqs: cleanFaqs(p.faqs) ?? null } : {}),
     seo_title: blank(p.seo_title) ?? seo.title, seo_description: blank(p.seo_description) ?? seo.description, seo_keywords: blank(p.seo_keywords) ?? seo.keywords, ...(p.seo_noindex !== undefined ? { seo_noindex: !!p.seo_noindex } : {}),
     specifics: (p.specifics ?? []).map(x => ({ name: x.name.trim(), value: x.value.trim() })).filter(x => x.name && x.value),
     sort_priority: Math.max(0, Math.min(1000, Math.floor(Number(p.sort_priority) || 0))), gtin: blank(p.gtin), mpn: blank(p.mpn), condition: blank(p.condition) ?? "New",

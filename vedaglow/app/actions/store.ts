@@ -3,6 +3,7 @@ import type { CartItem, CheckoutData, Coupon, OrderItem, TemporaryOrder } from "
 import { isSupabaseConfigured } from "@/lib/supabase/config";
 import { publicClient } from "@/lib/supabase/public";
 import { serviceClient } from "@/lib/supabase/server";
+import { cleanTiers } from "@/lib/cart/bulk";
 import { findCoupon, calculateSummary, calculateSubtotal } from "@/lib/cart/cartCalculations";
 import { deliveryRange, lineFromProduct, toShippingMethod, type ShipLine } from "@/lib/shipping/rules";
 import { shipConfigOf, shipFromOf } from "@/lib/shipping/settings";
@@ -73,7 +74,7 @@ export async function submitOrder(input: { items: Line[]; checkout: CheckoutData
     if (l.quantity + already > stock) return { status: "error", message: stock <= 0 ? `${p.name} is out of stock.` : `Only ${stock} of ${p.name} available.` };
     const u = stockUpdates.get(p.id) ?? { row: p, used: {} as Record<string, number> }; u.used[l.variant_id ?? "-"] = already + l.quantity; stockUpdates.set(p.id, u);
     const unit = Math.round(Number(v ? v.price : p.price) * 100) / 100;
-    const base = { product_id: p.id, variant_id: v?.id, name: p.name, slug: p.slug, variant_label: v?.label, sku: v?.sku ?? p.sku ?? undefined, image: p.images?.[0], visual: p.visual, quantity: l.quantity, unit_price: unit };
+    const base = { product_id: p.id, variant_id: v?.id, name: p.name, slug: p.slug, variant_label: v?.label, sku: v?.sku ?? p.sku ?? undefined, image: p.images?.[0], visual: p.visual, quantity: l.quantity, unit_price: unit, ...(cleanTiers(p.bulk_tiers, Number(p.price)).length ? { bulk: cleanTiers(p.bulk_tiers, Number(p.price)) } : {}) };
     const sl = lineFromProduct(rowToProduct(p), l.quantity); shipLines.push(sl);
     items.push({ ...base, line_total: Math.round(unit * l.quantity * 100) / 100, weight_g: sl.weight_g ?? undefined, pkg: sl.pkg ?? undefined, ship_mode: sl.mode }); cart.push(base);
   }
