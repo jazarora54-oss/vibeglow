@@ -1,6 +1,7 @@
 "use client";
 import { ITEM_TYPES, applyItemTypeOnly, detectItemType, itemTypeById, type ItemType } from "@/lib/itemTypes";
 import PriceCheck from "./PriceCheck";
+import type { BulkTier } from "@/types";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
@@ -49,6 +50,8 @@ export default function ProductForm({ initial, isNew, defaultFlat = 5.99, catego
   const numOrU = (v: string) => (v === "" ? undefined : Number(v));
   const setVar = (i: number, patch: Partial<ProductVariant>) => set("variants", variants.map((v, k) => k === i ? { ...v, ...patch, label: vLabel({ ...v, ...patch }) } : v));
   const addVar = () => set("variants", [...variants, { id: `v_${Date.now().toString(36)}`, sku: "", label: "", price: p.price || 0, stock: 0 }]);
+  const tiers = p.bulk_tiers ?? [];
+  const setTiers = (next: BulkTier[]) => set("bulk_tiers", next.length || initial.bulk_tiers?.length ? next : undefined);
   const specifics = p.specifics ?? [];
   const setSpec = (i: number, patch: Partial<{ name: string; value: string }>) => set("specifics", specifics.map((x, k) => k === i ? { ...x, ...patch } : x));
   const addSpec = (name = "") => set("specifics", [...specifics, { name, value: "" }]);
@@ -70,6 +73,8 @@ export default function ProductForm({ initial, isNew, defaultFlat = 5.99, catego
     setMsg(null);
     if (variants.some(v => !vLabel(v))) { setMsg({ ok: false, t: "Every variant needs a size, colour or scent (e.g. 100ml, Natural Black, Rose)." }); return; }
     if (new Set(variants.map(v => vLabel(v).toLowerCase())).size < variants.length) { setMsg({ ok: false, t: "Two variants have the same options. Change or remove one." }); return; }
+    if (tiers.some(t => !(t.min_qty >= 2) || !(t.price > 0) || t.price >= Number(p.price))) { setMsg({ ok: false, t: "Each bulk price needs a quantity of 2 or more and a price lower than the normal price." }); return; }
+    if (new Set(tiers.map(t => t.min_qty)).size < tiers.length) { setMsg({ ok: false, t: "Two bulk prices have the same quantity." }); return; }
     const r = await saveProduct({ ...syncCore(p), slug: slugify(p.slug || p.name) });
     if (!r.ok) { setMsg({ ok: false, t: r.message ?? "Could not save." }); return; }
     setMsg({ ok: true, t: "Saved. Changes are live on the website." });
@@ -114,7 +119,13 @@ export default function ProductForm({ initial, isNew, defaultFlat = 5.99, catego
           <div><label className={lbl} htmlFor="st">Stock</label>{variants.length ? <p className="rounded-lg bg-cream-dark px-3 py-2 text-sm">{variants.reduce((s, v) => s + (Number(v.stock) || 0), 0)} <span className="text-ink/50">(from variants)</span></p> : <input id="st" type="number" min={0} step="1" className={inp} value={p.stock} onChange={e => set("stock", Number(e.target.value))} />}</div>
           <div><label className={lbl} htmlFor="sk">SKU</label><input id="sk" className={inp} value={p.sku ?? ""} onChange={e => set("sku", e.target.value)} /></div>
         </div>
-        <div className="mt-4"><span className={lbl}>Badges / sections on website</span><div className="flex flex-wrap gap-4">{TAGS.map(t => <label key={t} className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-forest" checked={p.tags.includes(t)} onChange={e => set("tags", e.target.checked ? [...p.tags, t] : p.tags.filter(x => x !== t))} />{t === "best-seller" ? "Best seller" : t[0].toUpperCase() + t.slice(1)}</label>)}</div></div></section>
+        <div className="mt-4"><span className={lbl}>Badges / sections on website</span><div className="flex flex-wrap gap-4">{TAGS.map(t => <label key={t} className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-forest" checked={p.tags.includes(t)} onChange={e => set("tags", e.target.checked ? [...p.tags, t] : p.tags.filter(x => x !== t))} />{t === "best-seller" ? "Best seller" : t[0].toUpperCase() + t.slice(1)}</label>)}</div></div>
+        <div className="mt-5 rounded-xl border border-gold/40 bg-gold/5 p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><span className={lbl}>Bulk savings (optional, like eBay)</span><p className="text-xs text-ink/60">Customers pay less each when they buy more of this product (all options count together). Example: Buy 2 at $9.50 each, Buy 3 at $9 each. The price must be lower than the normal price.</p></div><button type="button" onClick={() => setTiers([...tiers, { min_qty: (tiers[tiers.length - 1]?.min_qty ?? 1) + 1, price: 0 }])} disabled={tiers.length >= 6} className={`${btn2} flex items-center gap-1`}><Plus size={16} />Add bulk price</button></div>
+          {tiers.map((t, i) => { const base = Number(p.price) || 0; const off = base > 0 && t.price > 0 && t.price < base ? Math.round((1 - t.price / base) * 100) : 0; const bad = t.price > 0 && base > 0 && t.price >= base;
+            return <div key={i} className="mt-2 grid items-end gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]"><div><label className={lbl}>Buy this many or more</label><input type="number" min={2} step="1" className={inp} value={t.min_qty} onChange={e => setTiers(tiers.map((x, k) => k === i ? { ...x, min_qty: Number(e.target.value) } : x))} /></div>
+              <div><label className={lbl}>Price each (USD)</label><input type="number" min={0} step="0.01" className={inp} value={t.price || ""} onChange={e => setTiers(tiers.map((x, k) => k === i ? { ...x, price: Number(e.target.value) } : x))} /></div>
+              <p className={`pb-2 text-sm ${bad ? "font-semibold text-red-700" : "text-ink/60"}`}>{bad ? "Must be lower than the normal price" : off ? `${off}% off each` : ""}</p>
+              <button type="button" aria-label="Remove bulk price" onClick={() => setTiers(tiers.filter((_, k) => k !== i))} className="p-2 text-red-700"><Trash2 size={18} /></button></div>; })}</div></section>
 
       <section id="sec-variants" className={`${card} scroll-mt-4`}><div className="mb-3 flex items-center justify-between gap-3"><div><h2 className="font-display text-2xl font-semibold text-forest">6. Variants</h2><p className="text-sm text-ink/60">Optional: sizes, shades or scents/flavours of the same product, each with its own price, stock and photo. Customers pick one and see its photo.</p></div><button type="button" onClick={addVar} className={`${btn2} flex items-center gap-1`}><Plus size={16} />Add variant</button></div>
         <div className="mb-4 flex flex-wrap items-end gap-2 rounded-xl border border-gold/40 bg-gold/5 p-3"><div><label className={lbl} htmlFor="mk">Add many at once</label><select id="mk" className={inp} value={many.kind} onChange={e => setMany({ ...many, kind: e.target.value as typeof many.kind })}>{OPTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
