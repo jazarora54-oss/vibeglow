@@ -5,7 +5,7 @@ export interface Category { id: string; slug: string; name: string; image_url?: 
 export interface StoreCategory { id: string; slug: string; name: string; blurb: string; image_url?: string; sort_order: number; is_active: boolean; seo_title?: string; seo_description?: string; saved?: boolean }
 export type ShipMode = "free" | "flat" | "calculated";
 export type ProductVisualKind = "bottle" | "jar" | "tube" | "dropper" | "pump";
-export interface ProductVariant { id: string; sku: string; label: string; size?: string; color?: string; price: number; compare_at_price?: number; stock: number }
+export interface ProductVariant { id: string; sku: string; label: string; size?: string; color?: string; /** scent or flavour (soap, toothpaste ...) */ scent?: string; /** one of the product's own photos, shown when this option is chosen */ image?: string; price: number; compare_at_price?: number; stock: number }
 export interface Product {
   id: string; slug: string; name: string; brand?: string; short_description: string;
   // Optional detail content (all editable later / from the database)
