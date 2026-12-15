@@ -5,7 +5,9 @@ export interface Category { id: string; slug: string; name: string; image_url?: 
 export interface StoreCategory { id: string; slug: string; name: string; blurb: string; image_url?: string; sort_order: number; is_active: boolean; seo_title?: string; seo_description?: string; saved?: boolean }
 export type ShipMode = "free" | "flat" | "calculated";
 export type ProductVisualKind = "bottle" | "jar" | "tube" | "dropper" | "pump";
-export interface ProductVariant { id: string; sku: string; label: string; size?: string; color?: string; price: number; compare_at_price?: number; stock: number }
+/** "Buy min_qty or more: price each" (like eBay bulk savings). */
+export interface BulkTier { min_qty: number; price: number; /** when set, the discount is this % off the unit price (price is then worked out from it) */ percent_off?: number }
+export interface ProductVariant { id: string; sku: string; label: string; size?: string; color?: string; /** scent or flavour (soap, toothpaste ...) */ scent?: string; /** one of the product's own photos, shown when this option is chosen */ image?: string; price: number; compare_at_price?: number; stock: number }
 export interface Product {
   id: string; slug: string; name: string; brand?: string; short_description: string;
   // Optional detail content (all editable later / from the database)
@@ -14,14 +16,14 @@ export interface Product {
   category: CategorySlug;
   price: number; compare_at_price?: number; rating: number; review_count: number;
   images: string[]; visual: { kind: ProductVisualKind; label: string; color: string };
-  tags: ("best-seller" | "new" | "sale" | "featured")[]; variants?: ProductVariant[]; stock: number; created_at: string; /** units really ordered (not cancelled / test); filled in from the database */ sold_count?: number;
+  tags: ("best-seller" | "new" | "sale" | "featured")[]; variants?: ProductVariant[]; /** bulk-buy prices, best deal last */ bulk_tiers?: BulkTier[]; stock: number; created_at: string; /** units really ordered (not cancelled / test); filled in from the database */ sold_count?: number;
   // SEO + eBay-style details + ranking (all optional)
   seo_title?: string; seo_description?: string; seo_keywords?: string; /** true = ask Google not to list this product */ seo_noindex?: boolean; /** question/answer pairs shown on the product page and as FAQ structured data */ faqs?: { q: string; a: string }[]; specifics?: { name: string; value: string }[]; sort_priority?: number;
   gtin?: string; mpn?: string; condition?: string; weight_g?: number; dimensions?: string; country_of_origin?: string; shelf_life?: string;
   // Shipping (per listing, like eBay)
   shipping_mode?: ShipMode; shipping_flat_price?: number; shipping_extra_price?: number; handling_days?: number; pkg_length_in?: number; pkg_width_in?: number; pkg_height_in?: number;
 }
-export interface CartItem { product_id: string; variant_id?: string; quantity: number; unit_price: number; slug?: string; name?: string; image?: string; variant_label?: string; sku?: string; max_stock?: number; visual?: Product["visual"];
+export interface CartItem { product_id: string; variant_id?: string; quantity: number; unit_price: number; slug?: string; name?: string; image?: string; variant_label?: string; sku?: string; max_stock?: number; /** bulk-buy prices of the product (the server re-reads them from the database) */ bulk?: BulkTier[]; visual?: Product["visual"];
   // shipping snapshot taken when added to the cart (the server re-checks everything at checkout)
   ship_mode?: ShipMode; ship_flat?: number; ship_extra?: number; weight_g?: number; pkg?: [number, number, number]; handling_days?: number }
 export interface Customer { id: string; email: string; first_name?: string; last_name?: string }

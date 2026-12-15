@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { serverClient } from "@/lib/supabase/server";
 import { audit } from "@/lib/audit";
 import { emailConfigured, marketingEnabled, sendEmail } from "@/lib/email";
-import { brandOf, subscriberAlertEmail } from "@/lib/emailTemplates";
+import { brandOf, campaignEmail, subscriberAlertEmail } from "@/lib/emailTemplates";
+import { buildDrafts } from "@/lib/campaigns";
 import { getSiteSettings } from "@/lib/data/site";
 import { siteUrl } from "@/lib/site";
 type Res = { ok: boolean; message?: string; sent?: number; remaining?: number };
@@ -57,5 +58,43 @@ export async function sendSubscriberAlert(i: AlertInput): Promise<Res> {
     const remaining = Math.max(0, todo.length - sent);
     await audit(sb, "alert.sent", `${subject}: ${sent} sent, ${remaining} left`); revalidatePath("/admin/subscribers"); revalidatePath("/admin/emails");
     return { ok: sent > 0, sent, remaining, message: `Sent to ${sent} subscriber${sent === 1 ? "" : "s"}.${remaining ? ` ${remaining} still waiting: press the button again to continue.` : " Done."}${last ? ` Last error: ${last}` : ""}` };
+  } catch (e) { return fail(e); }
+}
+const REST_HOURS = 72; // nobody gets more than one of these campaign mails every 3 days
+/**
+ * Sends one "ready to send" draft (new arrivals, back in stock, coupon, sale). The draft is rebuilt here from the database,
+ * so nothing typed into the browser can change what goes out. Same safety rules as above: confirmed + not unsubscribed only,
+ * switched off unless MARKETING_EMAILS_ENABLED=true, test copy goes to the admin only, never twice to the same person.
+ */
+export async function sendCampaign(key: string, test: boolean): Promise<Res & { rested?: number }> {
+  try {
+    const { sb, email: me } = await admin();
+    if (!emailConfigured()) return { ok: false, message: "Email is not set up yet (Admin → Business Email)." };
+    const d = (await buildDrafts(sb)).find(x => x.key === String(key));
+    if (!d) return { ok: false, message: "This draft is out of date (the products, coupon or sale changed). Refresh the page." };
+    const brand = brandOf(await getSiteSettings());
+    const mail = (unsubscribeUrl: string, subject = d.subject) => campaignEmail(brand, { subject, headline: d.headline, message: d.message, items: d.items, coupon: d.coupon, cta: d.cta, unsubscribeUrl });
+    if (test) {
+      if (!me) return { ok: false, message: "Your admin email could not be read." };
+      const r = await sendEmail({ to: me, kind: "campaign_test", ...mail(`${siteUrl()}/unsubscribe`, `[TEST] ${d.subject}`) });
+      return r.ok ? { ok: true, message: `Test sent to ${me}. Check inbox and spam. Nothing went to subscribers.` } : { ok: false, message: r.error ?? "Test could not be sent." };
+    }
+    if (!marketingEnabled()) return { ok: false, message: "Promotional emails are switched OFF (safety setting MARKETING_EMAILS_ENABLED). Nothing was sent. Use “Send test to me” meanwhile." };
+    const { data: subs, error } = await sb.from("newsletter_subscribers").select("email,token").eq("unsubscribed", false).not("confirmed_at", "is", null).limit(5000);
+    if (error) return { ok: false, message: error.message };
+    const { data: got } = await sb.from("email_log").select("to_email").like("dedupe_key", `camp:${d.key}:%`).eq("ok", true).limit(5000);
+    const { data: rest } = await sb.from("email_log").select("to_email").eq("kind", "campaign").eq("ok", true).gte("created_at", new Date(Date.now() - REST_HOURS * 36e5).toISOString()).limit(5000);
+    const had = new Set((got ?? []).map(r => String(r.to_email).toLowerCase())), resting = new Set((rest ?? []).map(r => String(r.to_email).toLowerCase()));
+    const eligible = (subs ?? []).filter(s => !had.has(String(s.email).toLowerCase()));
+    const todo = eligible.filter(s => !resting.has(String(s.email).toLowerCase())), rested = eligible.length - todo.length;
+    if (!todo.length) return { ok: false, rested, message: !(subs ?? []).length ? "There are no confirmed subscribers yet." : rested ? `Nobody to send to right now: ${rested} subscriber(s) already got a campaign mail in the last ${REST_HOURS} hours. Try again later.` : "Everyone confirmed has already received this mail." };
+    let sent = 0, last = "";
+    for (const s of todo.slice(0, PER_CLICK)) {
+      const r = await sendEmail({ to: s.email, kind: "campaign", dedupeKey: `camp:${d.key}:${String(s.email).toLowerCase()}`, ...mail(`${siteUrl()}/unsubscribe?t=${s.token}`) });
+      if (r.ok) sent++; else { last = r.error ?? ""; if (/limit/i.test(last)) break; }
+    }
+    const remaining = Math.max(0, todo.length - sent);
+    await audit(sb, "campaign.sent", `${d.title}: ${sent} sent, ${remaining} left`); revalidatePath("/admin/subscribers"); revalidatePath("/admin/emails");
+    return { ok: sent > 0, sent, remaining, rested, message: `Sent to ${sent} subscriber${sent === 1 ? "" : "s"}.${remaining ? ` ${remaining} still waiting: press the button again to continue.` : " Done."}${rested ? ` ${rested} skipped: they got a campaign mail in the last ${REST_HOURS} hours.` : ""}${last ? ` Last error: ${last}` : ""}` };
   } catch (e) { return fail(e); }
 }

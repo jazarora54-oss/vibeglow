@@ -28,3 +28,22 @@ export function applyItemType(current: { name: string; value: string }[], t: Ite
   const used = new Set(t.fields.map(f => f.toLowerCase())); for (const x of current) if (!used.has(x.name.trim().toLowerCase()) && x.value.trim()) out.push(x);
   return out;
 }
+/** Like applyItemType, but also drops EMPTY rows that do not belong to this item (a cream never shows "Hair Color Shade"). Rows with a value are always kept. */
+export function applyItemTypeOnly(current: { name: string; value: string }[], t: ItemType, core: string[]): { name: string; value: string }[] {
+  const have = new Map(current.map(x => [x.name.trim().toLowerCase(), x])); const want: string[] = [];
+  for (const f of [...core, ...t.fields]) if (!want.some(w => w.toLowerCase() === f.toLowerCase())) want.push(f);
+  const out = want.map(f => have.get(f.toLowerCase()) ?? { name: f, value: "" }); const used = new Set(want.map(f => f.toLowerCase()));
+  for (const x of current) if (!used.has(x.name.trim().toLowerCase()) && x.value.trim()) out.push(x);
+  return out;
+}
+/** Guesses the item type from the product title (first match wins, most specific first). Returns undefined when nothing fits. */
+const RULES: [string, RegExp][] = [
+  ["hair-color", /hair\s*(colou?r|dye)|herbcolou?r|\bhenna\b/], ["hair-serum", /hair\s*serum/], ["hair-oil", /hair\s*oil/], ["shampoo", /shampoo/], ["conditioner", /conditioner|hair\s*mask/],
+  ["toothpaste", /tooth\s*paste|toothpast|dant\s*manjan/], ["oral-other", /mouth\s*wash|\boral\b|tooth\s*powder|dental/], ["sunscreen", /sun\s*screen|sun\s*block|\bspf\b/],
+  ["serum", /serum/], ["face-wash", /face\s*wash|cleanser|facewash/], ["face-mask", /face\s*mask|\bscrub\b|\bmask\b|face\s*pack/],
+  ["body-lotion", /lotion|body\s*(butter|cream)/], ["body-oil", /body\s*oil|massage\s*oil|\boil\b/], ["soap", /\bsoap\b|body\s*wash|hand\s*wash|shower\s*gel/],
+  ["face-cream", /cream|moisturi[sz]er|\bgel\b/], ["wellness", /supplement|capsule|tablet|vitamin|churna|gummies/],
+];
+export function detectItemType(name: string): ItemType | undefined {
+  const n = name.toLowerCase(); for (const [id, re] of RULES) if (re.test(n)) return itemTypeById(id); return undefined;
+}

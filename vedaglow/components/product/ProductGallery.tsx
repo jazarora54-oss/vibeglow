@@ -1,13 +1,16 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, ZoomIn } from "lucide-react";
 import type { Product } from "@/types";
 import GallerySlide, { buildGallery } from "./GallerySlide";
 import Lightbox from "./Lightbox";
 import ProductBadges from "./ProductBadges";
+import { useSelection } from "./ProductSelection";
 export default function ProductGallery({ product }: { product: Product }) {
   const items = useMemo(() => buildGallery(product), [product]);
   const [i, setI] = useState(0); const [open, setOpen] = useState(false); const n = items.length;
+  const { variant } = useSelection(); const vimg = variant?.image;
+  useEffect(() => { if (!vimg) return; const k = items.findIndex(x => x.src === vimg); if (k >= 0) setI(k); }, [vimg, items]); // choosing a colour / scent shows its own photo
   const sizeBadge = /^[\w.]+\s?(g|ml|oz|fl oz|kg|l)$/i.test((product.size ?? "").trim()) ? (product.size ?? "").trim() : "";
   const step = (d: number) => setI((i + d + n) % n);
   const arrow = "absolute top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white/90 text-forest shadow-card hover:bg-white";
