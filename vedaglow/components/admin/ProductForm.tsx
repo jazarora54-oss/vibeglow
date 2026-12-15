@@ -2,6 +2,7 @@
 import { ITEM_TYPES, applyItemTypeOnly, detectItemType, itemTypeById, type ItemType } from "@/lib/itemTypes";
 import PriceCheck from "./PriceCheck";
 import type { BulkTier } from "@/types";
+import { allImages } from "@/lib/productImages";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Trash2 } from "lucide-react";
@@ -52,6 +53,9 @@ export default function ProductForm({ initial, isNew, defaultFlat = 5.99, catego
   const addVar = () => set("variants", [...variants, { id: `v_${Date.now().toString(36)}`, sku: "", label: "", price: p.price || 0, stock: 0 }]);
   const tiers = p.bulk_tiers ?? [];
   const setTiers = (next: BulkTier[]) => set("bulk_tiers", next.length || initial.bulk_tiers?.length ? next : undefined);
+  const baseP = Number(p.price) || 0; const r2 = (n: number) => Math.round(n * 100) / 100;
+  const tierOk = (t: BulkTier) => t.min_qty >= 2 && ((t.percent_off ?? 0) > 0 && (t.percent_off ?? 0) < 100 || (t.price > 0 && t.price < baseP));
+  const setTier = (i: number, patch: Partial<BulkTier>) => setTiers(tiers.map((x, k) => k === i ? { ...x, ...patch } : x));
   const specifics = p.specifics ?? [];
   const setSpec = (i: number, patch: Partial<{ name: string; value: string }>) => set("specifics", specifics.map((x, k) => k === i ? { ...x, ...patch } : x));
   const addSpec = (name = "") => set("specifics", [...specifics, { name, value: "" }]);
@@ -62,21 +66,31 @@ export default function ProductForm({ initial, isNew, defaultFlat = 5.99, catego
     [p.name.trim().split(/\s+/).filter(Boolean).length >= 3, "Product name has 3 or more words (e.g. “Onion Hair Oil 100ml”)"],
     [effT.length >= 30 && effT.length <= 60, "Search title is 30 to 60 characters"],
     [effD.length >= 120 && effD.length <= 160, "Search description is 120 to 160 characters"],
-    [p.images.length >= 3, "3 or more photos (buyers trust products with several photos)"],
+    [allImages(p).length >= 3, "3 or more photos (product photos and variant photos both count)"],
     [(p.description ?? "").trim().length >= 150, "Description is 150+ characters"],
     [specifics.filter(x => x.name.trim() && x.value.trim()).length >= 3, "3 or more item specifics (like eBay)"],
     [Boolean(eff.brand?.trim()), "Brand is filled in"],
     [Boolean(p.gtin?.trim()), "Barcode (GTIN/UPC) added. Needed for Google Shopping"],
   ];
   const score = Math.round((checks.filter(c => c[0]).length / checks.length) * 100);
+  /** The database says "migration-3/4" for any missing column. If bulk prices are set, the real cause is the bulk column. */
+  const fixMsg = (m: string) => tiers.length && /newest columns|schema cache|bulk_tiers/i.test(m) ? "The database is missing the bulk price column. Open Supabase → SQL Editor and run supabase/migration-19-bulk-tiers.sql (alter table public.products add column if not exists bulk_tiers jsonb;), then save again. Or remove the bulk prices and save." : m;
+  const saveDraft = () => start(async () => {
+    setMsg(null);
+    const nm = p.name.trim() || "Untitled draft"; const sl = slugify(p.slug || nm) || `draft-${Date.now().toString(36)}`;
+    const r = await saveProduct({ ...syncCore(p), name: nm, slug: sl, price: Number(p.price) > 0 ? Number(p.price) : 0, is_active: false, ...(p.shipping_mode === "calculated" && !(Number(p.weight_g) > 0) ? { shipping_mode: "flat" as const } : {}) });
+    if (!r.ok) { setMsg({ ok: false, t: fixMsg(r.message ?? "Could not save the draft.") }); return; }
+    set("is_active", false); setMsg({ ok: true, t: "Draft saved. It is hidden from the shop. Find it in Products → Drafts and finish it later." });
+    if (isNew) router.replace(`/admin/products/${r.id}`); else router.refresh();
+  });
   const save = () => start(async () => {
     setMsg(null);
     if (variants.some(v => !vLabel(v))) { setMsg({ ok: false, t: "Every variant needs a size, colour or scent (e.g. 100ml, Natural Black, Rose)." }); return; }
     if (new Set(variants.map(v => vLabel(v).toLowerCase())).size < variants.length) { setMsg({ ok: false, t: "Two variants have the same options. Change or remove one." }); return; }
-    if (tiers.some(t => !(t.min_qty >= 2) || !(t.price > 0) || t.price >= Number(p.price))) { setMsg({ ok: false, t: "Each bulk price needs a quantity of 2 or more and a price lower than the normal price." }); return; }
+    if (tiers.some(t => !tierOk(t))) { setMsg({ ok: false, t: "Each bulk saving needs a quantity of 2 or more and either a % off (1 to 99) or a price lower than the normal price. Tip: use “Save draft” to keep your work and finish later." }); return; }
     if (new Set(tiers.map(t => t.min_qty)).size < tiers.length) { setMsg({ ok: false, t: "Two bulk prices have the same quantity." }); return; }
     const r = await saveProduct({ ...syncCore(p), slug: slugify(p.slug || p.name) });
-    if (!r.ok) { setMsg({ ok: false, t: r.message ?? "Could not save." }); return; }
+    if (!r.ok) { setMsg({ ok: false, t: fixMsg(r.message ?? "Could not save.") }); return; }
     setMsg({ ok: true, t: "Saved. Changes are live on the website." });
     if (isNew) router.replace(`/admin/products/${r.id}`); else router.refresh();
   });
@@ -120,22 +134,23 @@ export default function ProductForm({ initial, isNew, defaultFlat = 5.99, catego
           <div><label className={lbl} htmlFor="sk">SKU</label><input id="sk" className={inp} value={p.sku ?? ""} onChange={e => set("sku", e.target.value)} /></div>
         </div>
         <div className="mt-4"><span className={lbl}>Badges / sections on website</span><div className="flex flex-wrap gap-4">{TAGS.map(t => <label key={t} className="flex items-center gap-2 text-sm"><input type="checkbox" className="h-4 w-4 accent-forest" checked={p.tags.includes(t)} onChange={e => set("tags", e.target.checked ? [...p.tags, t] : p.tags.filter(x => x !== t))} />{t === "best-seller" ? "Best seller" : t[0].toUpperCase() + t.slice(1)}</label>)}</div></div>
-        <div className="mt-5 rounded-xl border border-gold/40 bg-gold/5 p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><span className={lbl}>Bulk savings (optional, like eBay)</span><p className="text-xs text-ink/60">Customers pay less each when they buy more of this product (all options count together). Example: Buy 2 at $9.50 each, Buy 3 at $9 each. The price must be lower than the normal price.</p></div><button type="button" onClick={() => setTiers([...tiers, { min_qty: (tiers[tiers.length - 1]?.min_qty ?? 1) + 1, price: 0 }])} disabled={tiers.length >= 6} className={`${btn2} flex items-center gap-1`}><Plus size={16} />Add bulk price</button></div>
-          {tiers.map((t, i) => { const base = Number(p.price) || 0; const off = base > 0 && t.price > 0 && t.price < base ? Math.round((1 - t.price / base) * 100) : 0; const bad = t.price > 0 && base > 0 && t.price >= base;
-            return <div key={i} className="mt-2 grid items-end gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]"><div><label className={lbl}>Buy this many or more</label><input type="number" min={2} step="1" className={inp} value={t.min_qty} onChange={e => setTiers(tiers.map((x, k) => k === i ? { ...x, min_qty: Number(e.target.value) } : x))} /></div>
-              <div><label className={lbl}>Price each (USD)</label><input type="number" min={0} step="0.01" className={inp} value={t.price || ""} onChange={e => setTiers(tiers.map((x, k) => k === i ? { ...x, price: Number(e.target.value) } : x))} /></div>
-              <p className={`pb-2 text-sm ${bad ? "font-semibold text-red-700" : "text-ink/60"}`}>{bad ? "Must be lower than the normal price" : off ? `${off}% off each` : ""}</p>
-              <button type="button" aria-label="Remove bulk price" onClick={() => setTiers(tiers.filter((_, k) => k !== i))} className="p-2 text-red-700"><Trash2 size={18} /></button></div>; })}</div></section>
+        <div className="mt-5 rounded-xl border border-gold/40 bg-gold/5 p-3"><div className="flex flex-wrap items-center justify-between gap-2"><div><span className={lbl}>Bulk savings (optional, like eBay)</span><p className="text-xs text-ink/60">Customers pay less each when they buy more of this product (all options count together). Example: Buy 2 = 5% off, Buy 3 = 10% off.</p></div><button type="button" onClick={() => setTiers([...tiers, { min_qty: (tiers[tiers.length - 1]?.min_qty ?? 1) + 1, price: 0 }])} disabled={tiers.length >= 6} className={`${btn2} flex items-center gap-1`}><Plus size={16} />Add bulk price</button></div>
+          {tiers.map((t, i) => { const eachShown = t.percent_off ? (baseP > 0 ? r2(baseP * (1 - t.percent_off / 100)) : "") : (t.price || ""); const bad = !t.percent_off && t.price > 0 && baseP > 0 && t.price >= baseP; const pctShown = t.percent_off ? t.percent_off : baseP > 0 && t.price > 0 && t.price < baseP ? Math.round((1 - t.price / baseP) * 1000) / 10 : "";
+            return <div key={i} className="mt-2 grid items-end gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]"><div><label className={lbl}>Buy this many or more</label><input type="number" min={2} step="1" className={inp} value={t.min_qty} onChange={e => setTier(i, { min_qty: Number(e.target.value) })} /></div>
+              <div><label className={lbl}>% off each</label><input type="number" min={0} max={99} step="0.1" placeholder="e.g. 5 or 10" className={inp} value={t.percent_off ?? ""} onChange={e => { const v = Number(e.target.value); setTier(i, e.target.value === "" ? { percent_off: undefined, price: 0 } : { percent_off: v, price: baseP > 0 ? r2(baseP * (1 - v / 100)) : 0 }); }} /></div>
+              <div><label className={lbl}>or Price each (USD)</label><input type="number" min={0} step="0.01" className={inp} value={eachShown} onChange={e => setTier(i, { price: Number(e.target.value), percent_off: undefined })} />{bad && <p className="mt-1 text-xs font-semibold text-red-700">Must be lower than the normal price</p>}{!bad && pctShown !== "" && !t.percent_off && <p className="mt-1 text-xs text-ink/60">= {pctShown}% off</p>}</div>
+              <button type="button" aria-label="Remove bulk price" onClick={() => setTiers(tiers.filter((_, k) => k !== i))} className="p-2 text-red-700"><Trash2 size={18} /></button></div>; })}
+          <p className="mt-2 text-xs text-ink/60">Type a % (like 5 or 10) and the price is worked out for you, or type a price and the % is shown. The website shows “Buy 2: 5% off”.</p></div></section>
 
-      <section id="sec-variants" className={`${card} scroll-mt-4`}><div className="mb-3 flex items-center justify-between gap-3"><div><h2 className="font-display text-2xl font-semibold text-forest">6. Variants</h2><p className="text-sm text-ink/60">Optional: sizes, shades or scents/flavours of the same product, each with its own price, stock and photo. Customers pick one and see its photo.</p></div><button type="button" onClick={addVar} className={`${btn2} flex items-center gap-1`}><Plus size={16} />Add variant</button></div>
+      <section id="sec-variants" className={`${card} scroll-mt-4`}><div className="mb-3 flex items-center justify-between gap-3"><div><h2 className="font-display text-2xl font-semibold text-forest">6. Variants</h2><p className="text-sm text-ink/60">Optional: sizes, shades or scents/flavours of the same product, each with its own price, stock and its own photo (upload it here, one photo per option). The big photo group stays in section 2. Customers pick an option and see its photo.</p></div><button type="button" onClick={addVar} className={`${btn2} flex items-center gap-1`}><Plus size={16} />Add variant</button></div>
         <div className="mb-4 flex flex-wrap items-end gap-2 rounded-xl border border-gold/40 bg-gold/5 p-3"><div><label className={lbl} htmlFor="mk">Add many at once</label><select id="mk" className={inp} value={many.kind} onChange={e => setMany({ ...many, kind: e.target.value as typeof many.kind })}>{OPTS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
           <div className="min-w-[14rem] flex-1"><label className={lbl} htmlFor="mt">Names, separated by commas</label><input id="mt" className={inp} placeholder="Natural Black, Dark Brown, Burgundy" value={many.text} onChange={e => setMany({ ...many, text: e.target.value })} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); addMany(); } }} /></div>
           <button type="button" onClick={addMany} className={btn2}>Add</button></div>
         {variants.map((v, i) => (<div key={v.id} className="mb-3 rounded-lg border border-forest/10 p-3">
           <p className="mb-2 text-sm font-semibold text-forest">{vLabel(v) || "New variant"}</p>
           <div className="grid gap-2 sm:grid-cols-3">{OPTS.map(([k, l, ph]) => <div key={k}><label className={lbl}>{l}</label><input className={inp} placeholder={ph} value={v[k] ?? ""} onChange={e => setVar(i, { [k]: e.target.value })} /></div>)}</div>
-          <div className="mt-2 grid gap-2 sm:grid-cols-[1.4fr_1fr_1fr_1fr_1fr_auto]">
-            <div><label className={lbl}>Photo for this option</label><div className="flex items-center gap-2">{v.image && /* eslint-disable-next-line @next/next/no-img-element */ <img src={v.image} alt="" className="h-10 w-10 shrink-0 rounded-md border border-forest/15 object-contain" />}<select className={inp} value={v.image ?? ""} disabled={!p.images.length} onChange={e => setVar(i, { image: e.target.value || undefined })}><option value="">{p.images.length ? "Main photo (default)" : "Add photos above first"}</option>{p.images.map((u, k) => <option key={u} value={u}>Photo {k + 1}</option>)}{v.image && !p.images.includes(v.image) && <option value={v.image}>(removed photo)</option>}</select></div></div>
+          <div className="mt-2 grid gap-2 sm:grid-cols-[2fr_1fr_1fr_1fr_1fr_auto]">
+            <div><label className={lbl}>Photo for this option</label><ImageUploader value={v.image ? [v.image] : []} onChange={u => setVar(i, { image: u[0] || undefined })} folder="products" multiple={false} /></div>
             <div><label className={lbl}>SKU</label><input className={inp} value={v.sku} onChange={e => setVar(i, { sku: e.target.value })} /></div>
             <div><label className={lbl}>Price</label><input type="number" min={0} step="0.01" className={inp} value={v.price} onChange={e => setVar(i, { price: Number(e.target.value) })} /></div>
             <div><label className={lbl}>Old price</label><input type="number" min={0} step="0.01" className={inp} value={v.compare_at_price ?? ""} onChange={e => setVar(i, { compare_at_price: e.target.value ? Number(e.target.value) : undefined })} /></div>
@@ -181,6 +196,7 @@ export default function ProductForm({ initial, isNew, defaultFlat = 5.99, catego
       <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center gap-3 border-t border-forest/10 bg-cream/95 px-4 py-3 backdrop-blur sm:-mx-8 sm:px-8">
         <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" className="h-4 w-4 accent-forest" checked={p.is_active} onChange={e => set("is_active", e.target.checked)} />Visible on website</label>
         <button type="button" onClick={save} disabled={pending} className={btn}>{pending ? "Saving…" : isNew ? "Create product" : "Save changes"}</button>
+        <button type="button" onClick={saveDraft} disabled={pending} className={btn2}>Save draft</button>
         {!isNew && <button type="button" onClick={del} disabled={pending} className={btnDanger}>Delete</button>}
         {msg && <p role="status" className={`text-sm font-medium ${msg.ok ? "text-green-700" : "text-red-700"}`}>{msg.ok ? "✓ " : "⚠ "}{msg.t}</p>}
       </div>
