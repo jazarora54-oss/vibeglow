@@ -1,10 +1,20 @@
 import type { BulkTier, CartItem } from "@/types";
 const r2 = (n: number) => Math.round(n * 100) / 100;
-/** Cleans what the admin typed or the database holds: quantity 2 or more, a price below the normal price, and bigger quantity = lower price. */
+/** Price each at a given normal price: from the % off when the admin typed a %, otherwise the fixed price. */
+export const tierEach = (t: BulkTier, unit: number) => (t.percent_off ? r2(unit * (1 - t.percent_off / 100)) : t.price);
+/** The % saved at a given normal price (whole number). */
+export const tierPct = (t: BulkTier, unit: number) => (t.percent_off ? Math.round(t.percent_off * 10) / 10 : unit > 0 ? Math.round((1 - t.price / unit) * 100) : 0);
+/** Cleans what the admin typed or the database holds: quantity 2 or more, a % off (1 to 99) or a price below the normal price, and bigger quantity = bigger saving. */
 export function cleanTiers(v: unknown, basePrice: number): BulkTier[] {
   if (!Array.isArray(v)) return [];
-  const t = v.map((x: any) => ({ min_qty: Math.floor(Number(x?.min_qty)), price: r2(Number(x?.price)) })).filter(x => x.min_qty >= 2 && x.min_qty <= 999 && x.price > 0 && x.price < basePrice).sort((a, b) => a.min_qty - b.min_qty);
-  const out: BulkTier[] = []; for (const x of t) { if (out.length && out[out.length - 1].min_qty === x.min_qty) continue; if (out.length && x.price >= out[out.length - 1].price) continue; out.push(x); }
+  const t: BulkTier[] = []; for (const x of v as any[]) {
+    const min_qty = Math.floor(Number(x?.min_qty)); const pct = Math.round(Number(x?.percent_off) * 10) / 10;
+    if (!(min_qty >= 2 && min_qty <= 999)) continue;
+    if (pct > 0 && pct < 100) t.push({ min_qty, percent_off: pct, price: r2(basePrice * (1 - pct / 100)) });
+    else { const price = r2(Number(x?.price)); if (price > 0 && price < basePrice) t.push({ min_qty, price }); }
+  }
+  t.sort((a, b) => a.min_qty - b.min_qty);
+  const out: BulkTier[] = []; for (const x of t) { if (out.length && out[out.length - 1].min_qty === x.min_qty) continue; if (out.length && x.price >= out[out.length - 1].price) continue; if (!(x.price > 0)) continue; out.push(x); }
   return out.slice(0, 6);
 }
 /** The tier that applies to this many units (the best one reached), or undefined. */
@@ -16,7 +26,7 @@ export function calculateBulk(items: CartItem[]): BulkResult {
   const lines = new Map<string, CartItem[]>(); for (const i of items) if (i.bulk?.length) lines.set(i.product_id, [...(lines.get(i.product_id) ?? []), i]);
   for (const [pid, ls] of lines) {
     const qty = ls.reduce((s, i) => s + Math.max(0, Math.floor(i.quantity)), 0); const tier = activeTier(ls[0].bulk, qty); if (!tier) continue;
-    const off = r2(ls.reduce((s, i) => s + Math.max(i.unit_price - tier.price, 0) * Math.max(0, Math.floor(i.quantity)), 0)); if (off <= 0) continue;
+    const off = r2(ls.reduce((s, i) => s + Math.max(i.unit_price - tierEach(tier, i.unit_price), 0) * Math.max(0, Math.floor(i.quantity)), 0)); if (off <= 0) continue;
     out.byProduct[pid] = off; out.total += off; out.applied.push({ name: `Bulk price: ${ls[0].name ?? "item"} (buy ${tier.min_qty}+)`, amount: off });
   }
   out.total = r2(out.total); return out;
