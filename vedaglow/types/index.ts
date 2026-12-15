@@ -6,7 +6,7 @@ export interface StoreCategory { id: string; slug: string; name: string; blurb: 
 export type ShipMode = "free" | "flat" | "calculated";
 export type ProductVisualKind = "bottle" | "jar" | "tube" | "dropper" | "pump";
 /** "Buy min_qty or more: price each" (like eBay bulk savings). */
-export interface BulkTier { min_qty: number; price: number }
+export interface BulkTier { min_qty: number; price: number; /** when set, the discount is this % off the unit price (price is then worked out from it) */ percent_off?: number }
 export interface ProductVariant { id: string; sku: string; label: string; size?: string; color?: string; /** scent or flavour (soap, toothpaste ...) */ scent?: string; /** one of the product's own photos, shown when this option is chosen */ image?: string; price: number; compare_at_price?: number; stock: number }
 export interface Product {
   id: string; slug: string; name: string; brand?: string; short_description: string;
